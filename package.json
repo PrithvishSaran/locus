@@ -1,0 +1,70 @@
+{
+  "name": "locus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Claude-style chat and code app designed for a single local agent.",
+  "license": "Apache-2.0",
+  "homepage": "https://prithvishsaran.github.io/locus/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PrithvishSaran/locus.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "tsx watch --clear-screen=false src/server/main.ts",
+    "dev:web": "vite",
+    "dev:mock": "tsx src/server/llm/mock.ts",
+    "build": "vite build && npm run build:server",
+    "build:server": "esbuild src/server/main.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist/server/main.mjs",
+    "start": "node dist/server/main.mjs",
+    "test": "vitest run",
+    "bench": "tsx bench/run.ts",
+    "package": "npm run build && node scripts/package.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@mozilla/readability": "^0.6.0",
+    "@playwright/mcp": "^0.0.88",
+    "docx": "^9.21.0",
+    "docx-preview": "^0.4.1",
+    "dompurify": "^3.5.1",
+    "fflate": "^0.8.4",
+    "highlight.js": "^11.12.0",
+    "hono": "^5.0.1",
+    "katex": "^0.19.1",
+    "linkedom": "^0.18.15",
+    "marked": "^18.4.1",
+    "playwright-core": "1.67.0-alpha-2026-12-17",
+    "pptxgenjs": "^4.0.1",
+    "pyodide": "^314.0.8",
+    "quickjs-emscripten": "^0.32.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "turndown": "^7.2.5",
+    "typescript": "^7.1.2",
+    "write-excel-file": "^4.1.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@types/dompurify": "^3.0.5",
+    "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/turndown": "^5.0.6",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

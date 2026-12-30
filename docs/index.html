@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locus: a Claude-style app for one local agent</title>
+<meta name="description" content="Open source chat and code workspace for the model running on your own computer: projects, memory, documents, research, skills and a coding agent. No account, no API key.">
+<meta property="og:title" content="Locus: a Claude-style app for one local agent">
+<meta property="og:description" content="Chat, code, projects, memory, documents, research and skills, for the model on your own computer.">
+<meta property="og:image" content="https://prithvishsaran.github.io/locus/site/img/code.png">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="site/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <a class="brand" href="#main"><img src="site/mark.svg" width="26" height="26" alt="">Locus</a>
+  <nav aria-label="Page">
+    <a href="#turns">How it works</a>
+    <a href="#features">Features</a>
+    <a href="#setup">Set up</a>
+    <a href="#limits">Limits</a>
+    <a href="https://github.com/PrithvishSaran/locus">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero__text">
+      <h1>A Claude-style app for the one model on your computer</h1>
+      <p>Locus is designed for a single local agent. It gives the model you run yourself what the big apps give theirs: chat, code, projects, memory, documents, research and skills. No account and no API key.</p>
+      <p class="actions">
+        <a class="button" href="https://github.com/PrithvishSaran/locus">Get Locus on GitHub</a>
+        <a class="button is-quiet" href="#setup">Set it up</a>
+      </p>
+      <p class="fine">Works with llama.cpp, LM Studio, Ollama, vLLM, SGLang and Strata. Open source under Apache 2.0.</p>
+    </div>
+    <img class="hero__shot" src="site/img/chat-calculator.png" width="1980" height="1230" alt="A Locus chat. The answer is a watering calculator with three sliders, two totals and a chart, followed by a short explanation.">
+  </section>
+
+  <section class="turns" id="turns" aria-labelledby="turns-title">
+    <div class="turns__text">
+      <h2 id="turns-title">One slot, so everything takes turns</h2>
+      <p>A model on your own hardware can usually do one thing at a time. Locus is built around that. Naming chats, updating memory and summarizing wait until the model is free, and step aside as soon as you start to type.</p>
+      <p>Try it: type below and watch the work in the slot.</p>
+    </div>
+    <div class="slot" id="slot">
+      <div class="slot__track">
+        <div class="slot__job" id="job"><i id="fill"></i><span id="what">Updating memory</span><span id="note">in the background</span></div>
+      </div>
+      <ol class="slot__queue" id="queue" aria-label="Waiting"></ol>
+      <form id="say">
+        <label for="text">Your message</label>
+        <div><input id="text" autocomplete="off" maxlength="120" placeholder="Start typing"><button type="submit">Send</button></div>
+      </form>
+      <p class="slot__answer" id="answer" aria-live="polite"></p>
+      <p class="fine">A simulation of the scheduler. No model runs on this page.</p>
+    </div>
+  </section>
+
+  <div id="features">
+    <section class="pair">
+      <div>
+        <h2>Answers you can use, not only read</h2>
+        <p>When seeing beats reading, the model builds it: calculators with live formulas, charts, diagrams, simulations and 3D. They run in a sandbox inside the answer, and Locus tries every generated app out of sight before you get it.</p>
+        <p>Python runs in the chat too. Attach a spreadsheet, a PDF or data, and get charts and finished files back.</p>
+      </div>
+      <img src="site/img/chat-app.png" width="1980" height="1230" loading="lazy" alt="A chat that explains an orbital resonance with a moving model of two moons and a speed slider.">
+    </section>
+
+    <section class="pair is-flipped">
+      <div>
+        <h2>A coding agent whose work you can undo</h2>
+        <p>Open a folder and say what should change. The agent reads, edits, runs commands and checks its work with your tests. You choose how much it may do, from planning only to working on its own.</p>
+        <p>Every reply shows its changes and can be undone as a whole, without touching your git history. <code>CLAUDE.md</code>, <code>AGENTS.md</code>, skills, hooks and permission rules work the way you know them from Claude Code.</p>
+      </div>
+      <img src="site/img/code.png" width="1980" height="1230" loading="lazy" alt="Code mode. The agent explains a bug in a tide clock, shows a two line change and a passing test run, with buttons to review or undo.">
+    </section>
+
+    <section class="pair">
+      <div>
+        <h2>Projects that remember what they are about</h2>
+        <p>A project gives its chats the same instructions and files, and a memory of its own. Small sets of files are read whole. Larger ones are searched, so they never crowd the conversation out.</p>
+        <p>Outside of projects, Locus keeps lasting facts and every past exchange word for word. You can read, change and delete all of it.</p>
+      </div>
+      <img src="site/img/project.png" width="1980" height="1230" loading="lazy" alt="A project called Allotment with three chats, instructions, a memory switch and three files that fill 30 percent of the room.">
+    </section>
+
+    <section class="pair is-flipped">
+      <div>
+        <h2>Documents to keep</h2>
+        <p>Longer work opens beside the chat, with every version. Download text as Word, PowerPoint or PDF, and tables as Excel. PDF, Word, Excel, PowerPoint, pictures, audio and video open in the same panel.</p>
+      </div>
+      <img src="site/img/document-light.png" width="1980" height="1230" loading="lazy" alt="A moving plan open beside the chat, in the light theme, with buttons for source, copy and download.">
+    </section>
+
+    <section class="pair">
+      <div>
+        <h2>See what fills the model's memory</h2>
+        <p>Local models have small windows. The ring under the message box shows how full yours is and what takes the room. Older messages are summarized when you say so, or by themselves at a level you choose. You keep the full conversation, and a summary can be undone.</p>
+      </div>
+      <img src="site/img/context.png" width="1980" height="1230" loading="lazy" alt="The context details: 9 percent used, split into answers, tools and messages, with a setting for automatic summaries.">
+    </section>
+  </div>
+
+  <section class="also" aria-labelledby="also-title">
+    <h2 id="also-title">And the rest of it</h2>
+    <dl>
+      <div><dt>Research</dt><dd>Several rounds of searching and reading, then a report with links to its sources.</dd></div>
+      <div><dt>Web and picture search</dt><dd>Works without a key. Point it to your own SearXNG server for steady results.</dd></div>
+      <div><dt>Skills</dt><dd>Twelve come with it. Paste a GitHub link to add more. After a hard task, the model can write down what worked.</dd></div>
+      <div><dt>Connectors</dt><dd>MCP servers with sign-in: Gmail, Calendar, Drive, Notion, Linear, GitHub and your own. Each tool is set to allow, ask or block.</dd></div>
+      <div><dt>Styles and instructions</dt><dd>Concise, formal, explanatory, or your own way of writing, per chat or everywhere.</dd></div>
+      <div><dt>Pictures</dt><dd>Paste or drop them in, when your model can see.</dd></div>
+      <div><dt>Page preview</dt><dd>Runs your dev server and lets the agent look at the page, click and read the console.</dd></div>
+      <div><dt>Credentials</dt><dd>Keys that Locus recognizes in a message are taken out and encrypted. The model works with their names.</dd></div>
+      <div><dt>Search and export</dt><dd>Find any message, tool call or result. Take everything with you as a zip.</dd></div>
+    </dl>
+  </section>
+
+  <section class="setup" id="setup">
+    <div>
+      <h2>Set it up</h2>
+      <p>You need Node.js 22.13 or newer and a model behind an OpenAI-compatible server. Code mode on Windows also needs Git for Windows.</p>
+      <ol>
+        <li><span>Start your model server.</span></li>
+        <li><span>Get Locus and let it find the server:</span>
+<pre><code>git clone https://github.com/PrithvishSaran/locus
+cd locus
+node scripts/setup.mjs</code></pre></li>
+        <li><span>Run <code>start-locus.bat</code>, or <code>./start-locus.sh</code> on macOS and Linux, and open <code>127.0.0.1:7420</code>.</span></li>
+      </ol>
+      <p>The setup asks your model to call a test tool and tells you what to change if it cannot. <a href="https://github.com/PrithvishSaran/locus/blob/main/SETUP.md">Read the full guide</a></p>
+    </div>
+    <div class="table">
+      <table>
+        <caption>What your server needs</caption>
+        <tbody>
+          <tr><th scope="row">llama.cpp</th><td><code>--jinja</code> and a window of 32k or more</td></tr>
+          <tr><th scope="row">LM Studio</th><td>Start the server with 32k context or more</td></tr>
+          <tr><th scope="row">Ollama</th><td><code>OLLAMA_CONTEXT_LENGTH=32768</code></td></tr>
+          <tr><th scope="row">vLLM</th><td>Automatic tool choice and a tool call parser</td></tr>
+          <tr><th scope="row">Strata</th><td>Nothing special</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="limits" id="limits">
+    <h2>What to know before you rely on it</h2>
+    <div class="limits__cols">
+      <div>
+        <h3>How well it works depends on your model</h3>
+        <p>Locus was built and tuned on Qwen4-35B-A3B, on a laptop with 8 GB of video memory. In the last full run of its own benchmark, 19 of 20 tasks passed, one try each. Smaller models work, but choose the wrong tool more often.</p>
+      </div>
+      <div>
+        <h3>Code mode is not sandboxed</h3>
+        <p>File tools stay inside the project, but a command you allow runs with your own rights. Let the agent work on its own only in folders you trust.</p>
+      </div>
+      <div>
+        <h3>One agent, on purpose</h3>
+        <p>There are no parallel subagents. On a single slot they would only wait for each other.</p>
+      </div>
+      <div>
+        <h3>What leaves your computer</h3>
+        <p>Web searches, pages it reads, apps you connect and library downloads. Chats, files and memory stay in a folder on your disk, and the app listens only on your own machine.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/PrithvishSaran/locus">Source code</a> <a href="https://github.com/PrithvishSaran/locus/blob/main/docs/ARCHITECTURE.md">Architecture</a> <a href="https://github.com/PrithvishSaran/locus/issues">Report a problem</a></p>
+  <p class="fine">Apache License 2.0. The chats in the pictures are examples. Locus is an independent project and is not made by, connected with or endorsed by Anthropic. Claude is a trademark of Anthropic.</p>
+</footer>
+<script src="site/site.js"></script>
+</body>
+</html>
