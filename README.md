@@ -20,6 +20,12 @@
 
 <br>
 
+<p align="center">
+<a href="https://youtu.be/6OYCDMB3IHM"><img src="docs/site/img/video-play.jpg" width="820" alt="Watch the video: a Claude Code clone for the local model on your laptop, 1 minute 48 seconds"></a>
+</p>
+
+<br>
+
 The big AI apps assume a data centre behind them. A model on your own hardware can usually do **one thing at a time**, has a small context window and takes a
 while to read. Locus is built around that:
 

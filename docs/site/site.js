@@ -55,3 +55,17 @@
   };
   step(before);
 })();
+
+// The video: YouTube is only contacted once someone asks to play. Without this script, the links open YouTube.
+document.getElementById("video").addEventListener("click", (e) => {
+  const link = e.target.closest("a[data-at]");
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  const frame = document.createElement("iframe");
+  frame.src = `https://www.youtube-nocookie.com/embed/6OYCDMB3IHM?autoplay=1&rel=0&start=${link.dataset.at}`;
+  frame.title = "Locus in 1 minute 48 seconds";
+  frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  document.getElementById("player").replaceChildren(frame);
+  frame.focus();
+});

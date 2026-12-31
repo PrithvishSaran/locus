@@ -75,6 +75,19 @@ code, pre { font-family: var(--mono); font-size: 0.88em; }
 .pair h2 { margin-bottom: 18px; }
 .pair img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
 
+.video { padding-bottom: clamp(56px, 7vw, 104px); }
+.video__parts { list-style: none; margin: 0 0 20px; padding: 0; }
+.video__parts a { display: flex; gap: 14px; padding: 7px 0; color: var(--ink); text-decoration: none; }
+.video__parts a:hover { text-decoration: underline; }
+.video__parts span { flex: none; min-width: 34px; color: var(--link); font-variant-numeric: tabular-nums; }
+.video__frame { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #07080c; }
+.video__frame a, .video__frame iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; }
+.video__frame a:focus-visible { outline-offset: -4px; }
+.video__frame img { border: 0; border-radius: 0; height: 100%; object-fit: cover; }
+.video__frame i { position: absolute; left: 70.7%; top: 48.3%; width: clamp(54px, 10.5%, 88px); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--live); box-shadow: 0 6px 30px rgb(0 0 0 / 0.55); }
+.video__frame i::after { content: ""; position: absolute; inset: 27% 22% 27% 34%; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.video__frame a:hover i { background: #3f92ee; }
+
 .also { padding: 0 var(--side) clamp(60px, 7vw, 110px); }
 .also dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 clamp(24px, 4vw, 60px); margin: 26px 0 0; }
 .also dl div { border-top: 1px solid var(--line); padding: 16px 0 24px; }
@@ -103,6 +116,7 @@ footer p:first-child a { margin-right: 22px; white-space: nowrap; }
 @media (max-width: 900px) {
   .hero, .turns, .pair, .pair.is-flipped, .setup { grid-template-columns: minmax(0, 1fr); }
   .pair.is-flipped > div { order: 0; }
+  .video__frame { order: -1; }
   .hero__shot { width: calc(150vw - var(--side)); }
   .also dl { grid-template-columns: repeat(2, 1fr); }
 }
